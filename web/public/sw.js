@@ -27,7 +27,7 @@ const COPY = {
     status: {
       waiting: 'Task waiting',
       running: 'Task started',
-      awaiting_user: 'Task needs your input',
+      awaiting_user: 'Task awaiting review',
       done: 'Task done',
       failed: 'Task failed',
     },
@@ -39,7 +39,7 @@ const COPY = {
     status: {
       waiting: '任务等待中',
       running: '任务进行中',
-      awaiting_user: '任务需要你的确认',
+      awaiting_user: '任务待审核',
       done: '任务完成',
       failed: '任务失败',
     },

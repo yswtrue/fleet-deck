@@ -109,7 +109,7 @@ describe('Dashboard', () => {
 
     // By-status strip: localized labels with per-status counts.
     expect(screen.getByLabelText("Today's tasks by status")).toBeTruthy()
-    for (const label of ['Waiting', 'Running', 'Awaiting you', 'Done']) {
+    for (const label of ['Waiting', 'Running', 'Awaiting review', 'Done']) {
       expect(screen.getByText(label)).toBeTruthy()
     }
     expect(screen.getByTitle('4').textContent).toBe('4')

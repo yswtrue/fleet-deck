@@ -280,10 +280,11 @@ func createWorkspaceAndTask(t *testing.T, token string, ts *httptest.Server, nod
 	})
 }
 
-// TestNodeRegistrationDrivesTaskToDone wires a real hub to a scripted node
+// TestNodeRegistrationDrivesTaskToReview wires a real hub to a scripted node
 // WebSocket and asserts the full loop: registration, task dispatch, todo
-// mirroring, and the waiting->running->done transition.
-func TestNodeRegistrationDrivesTaskToDone(t *testing.T) {
+// mirroring, and the waiting->running->awaiting_user (review) transition. A
+// finished turn never completes its task by itself.
+func TestNodeRegistrationDrivesTaskToReview(t *testing.T) {
 	if testing.Short() {
 		t.Skip("hub integration test needs a live Postgres; skipped under -short")
 	}
@@ -332,7 +333,8 @@ func TestNodeRegistrationDrivesTaskToDone(t *testing.T) {
 		got, err := st.Queries().GetTask(ctx, task.ID)
 		if err == nil {
 			last = got
-			if got.Status == protocol.TaskDone {
+			// A finished turn parks the task for review; it never completes it.
+			if got.Status == protocol.TaskAwaitingUser {
 				subs, serr := st.Queries().ListSubtasksByTask(ctx, task.ID)
 				if serr == nil && len(subs) >= 1 && subs[0].ExternalID == "1" {
 					return // success
@@ -340,7 +342,7 @@ func TestNodeRegistrationDrivesTaskToDone(t *testing.T) {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("task did not reach done with a subtask in time; last status=%q", last.Status)
+			t.Fatalf("task did not reach review with a subtask in time; last status=%q", last.Status)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

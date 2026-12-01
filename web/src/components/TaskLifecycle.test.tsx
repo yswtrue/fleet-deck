@@ -261,13 +261,14 @@ describe('NewTaskForm title', () => {
   })
 })
 
-describe('Board failure column', () => {
-  it('groups failed tasks with awaiting_user under "Needs attention"', async () => {
+describe('Board review column', () => {
+  it('groups failed tasks with awaiting_user under the review column', async () => {
     fetchMock.mockImplementation((input: unknown) => {
       const url = String(input)
       if (url.startsWith('/api/tasks')) {
         return Promise.resolve(
           json([
+            createdTask({ id: 't-review', title: 'Ready for review', status: 'awaiting_user' }),
             createdTask({ id: 't-failed', title: 'Pi crashed', status: 'failed' }),
             createdTask({ id: 't-done', title: 'Finished work', status: 'done' }),
           ])
@@ -277,7 +278,8 @@ describe('Board failure column', () => {
     })
     renderWithProviders(<Board workspaceId="w-1" nodeId="n-1" />)
 
-    const attention = await screen.findByRole('region', { name: 'Needs attention tasks' })
+    const attention = await screen.findByRole('region', { name: 'Review tasks' })
+    expect(within(attention).getByText('Ready for review')).toBeTruthy()
     expect(within(attention).getByText('Pi crashed')).toBeTruthy()
     expect(within(attention).queryByText('Finished work')).toBeNull()
 

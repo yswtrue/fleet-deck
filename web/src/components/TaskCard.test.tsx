@@ -72,13 +72,15 @@ describe('TaskCard', () => {
     await waitFor(() => expect(screen.getByText('Move to Waiting')).toBeTruthy())
     expect(screen.getByText('Move to Done')).toBeTruthy()
     // The agent alone parks a task in awaiting_user: it is never a manual target.
-    expect(screen.queryByText('Move to Awaiting you')).toBeNull()
+    expect(screen.queryByText('Move to Awaiting review')).toBeNull()
     first.unmount()
 
+    // A review-parked task can only be completed: its session already ended,
+    // so continuing the work goes through the session view, not a status move.
     const second = renderCard({ ...task, status: 'awaiting_user' })
     fireEvent.click(screen.getByRole('button', { name: 'Change status of Fix the flaky test' }))
-    await waitFor(() => expect(screen.getByText('Move to Running')).toBeTruthy())
-    expect(screen.getByText('Move to Done')).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('Move to Done')).toBeTruthy())
+    expect(screen.queryByText('Move to Running')).toBeNull()
     expect(screen.queryByText('Move to Waiting')).toBeNull()
     second.unmount()
 
@@ -144,7 +146,7 @@ describe('TaskCard', () => {
     )
     renderCard({ ...task, status: 'awaiting_user' })
     fireEvent.click(screen.getByRole('button', { name: 'Change status of Fix the flaky test' }))
-    fireEvent.click(await screen.findByText('Move to Running'))
+    fireEvent.click(await screen.findByText('Move to Done'))
     await waitFor(() =>
       expect(document.body.textContent).toContain('HTTP 409: illegal status transition')
     )

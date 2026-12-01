@@ -1140,8 +1140,13 @@ func TestPatchTaskTransitionValidation(t *testing.T) {
 	if _, err := st.Queries().UpdateTaskStatus(ctx, task2.ID, protocol.TaskAwaitingUser); err != nil {
 		t.Fatalf("seed task awaiting_user: %v", err)
 	}
-	if resp, raw := patchStatus(task2.ID, "running"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("awaiting_user -> running status = %d, want 200; body=%s", resp.StatusCode, raw)
+	// A review-parked task is completed, not resumed: its session already
+	// ended, so reopening it by hand would show a running card with no work.
+	if resp, raw := patchStatus(task2.ID, "running"); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("awaiting_user -> running status = %d, want 409; body=%s", resp.StatusCode, raw)
+	}
+	if resp, raw := patchStatus(task2.ID, "done"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("awaiting_user -> done status = %d, want 200; body=%s", resp.StatusCode, raw)
 	}
 }
 
@@ -1604,195 +1609,109 @@ func TestNodeResumeRoundTrip(t *testing.T) {
 	}
 }
 
-// TestCompletionGateParksTaskInAwaitingUser asserts the gate: a session that
-// ends done while mirrored subtasks are still open parks the task in
-// awaiting_user instead of done (the session itself stays done so /send can
-// revive it).
-func TestCompletionGateParksTaskInAwaitingUser(t *testing.T) {
+// TestSessionCompletionParksTaskForReview asserts the review gate: however a
+// session ends — with open subtasks, all subtasks done, or no subtasks at all —
+// its task parks in awaiting_user (the review column) and the session itself
+// stays done so /send can revive it. Only the operator completes a task.
+func TestSessionCompletionParksTaskForReview(t *testing.T) {
 	if testing.Short() {
 		t.Skip("hub integration test needs a live Postgres; skipped under -short")
 	}
 
-	_, st, ts, auth := newTestHub(t)
-	c, nodeID := dialNode(t, ts, st, uniqueName("gate-park-node"))
-	defer func() { _ = c.Close() }()
-
-	// Scripted node: mirror an unfinished todo, then report done.
-	go func() {
-		for {
-			var env protocol.Envelope
-			if err := c.ReadJSON(&env); err != nil {
-				return
-			}
-			if env.Type != protocol.MsgTaskStart {
-				continue
-			}
-			var cmd protocol.TaskStartCommand
-			if err := env.Decode(&cmd); err != nil {
-				continue
-			}
-			_ = c.WriteJSON(protocol.NewEnvelope(protocol.MsgTodoUpdate, protocol.TodoUpdate{
-				SessionID: cmd.SessionID,
-				Todos: []protocol.Todo{
-					{ID: "1", Title: "Research", Status: protocol.SubtaskDone},
-					{ID: "2", Title: "Implement", Status: protocol.SubtaskInProgress},
-				},
-			}))
-			_ = c.WriteJSON(protocol.NewEnvelope(protocol.MsgEvent, protocol.Event{
-				Type: protocol.EvSessionStateChanged,
-				Data: protocol.SessionStateChanged{SessionID: cmd.SessionID, Status: protocol.SessionDone},
-				Ts:   time.Now().UTC(),
-			}))
-		}
-	}()
-
-	task := createWorkspaceAndTask(t, auth.token, ts, nodeID)
-	if task.SessionID == "" {
-		t.Fatalf("task has no session: %+v", task)
-	}
-	ctx := context.Background()
-
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		got, err := st.Queries().GetTask(ctx, task.ID)
-		if err == nil && got.Status == protocol.TaskAwaitingUser {
-			break
-		}
-		if time.Now().After(deadline) {
-			status := ""
-			if err == nil {
-				status = string(got.Status)
-			}
-			t.Fatalf("task did not park in awaiting_user; last status=%q", status)
-		}
-		time.Sleep(100 * time.Millisecond)
+	cases := []struct {
+		name  string
+		todos []protocol.Todo
+	}{
+		{
+			name: "open subtasks",
+			todos: []protocol.Todo{
+				{ID: "1", Title: "Research", Status: protocol.SubtaskDone},
+				{ID: "2", Title: "Implement", Status: protocol.SubtaskInProgress},
+			},
+		},
+		{
+			name: "all subtasks done",
+			todos: []protocol.Todo{
+				{ID: "1", Title: "Research", Status: protocol.SubtaskDone},
+				{ID: "2", Title: "Implement", Status: protocol.SubtaskDone},
+			},
+		},
+		{name: "no subtasks"},
 	}
 
-	// The session itself is done: the gate only holds the task.
-	sess, err := st.Queries().GetSession(ctx, task.SessionID)
-	if err != nil || sess.Status != protocol.SessionDone {
-		t.Fatalf("session status = %q (err %v), want done", sess.Status, err)
-	}
-}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, st, ts, auth := newTestHub(t)
+			c, nodeID := dialNode(t, ts, st, uniqueName("review-gate-node"))
+			defer func() { _ = c.Close() }()
 
-// TestCompletionGatePassesWhenSubtasksDone asserts the other branch: a done
-// session with zero open subtasks (all done, or none at all) completes the
-// task as before.
-func TestCompletionGatePassesWhenSubtasksDone(t *testing.T) {
-	if testing.Short() {
-		t.Skip("hub integration test needs a live Postgres; skipped under -short")
-	}
+			todos := tc.todos
+			go func() {
+				for {
+					var env protocol.Envelope
+					if err := c.ReadJSON(&env); err != nil {
+						return
+					}
+					if env.Type != protocol.MsgTaskStart {
+						continue
+					}
+					var cmd protocol.TaskStartCommand
+					if err := env.Decode(&cmd); err != nil {
+						continue
+					}
+					if len(todos) > 0 {
+						_ = c.WriteJSON(protocol.NewEnvelope(protocol.MsgTodoUpdate, protocol.TodoUpdate{
+							SessionID: cmd.SessionID,
+							Todos:     todos,
+						}))
+					}
+					_ = c.WriteJSON(protocol.NewEnvelope(protocol.MsgEvent, protocol.Event{
+						Type: protocol.EvSessionStateChanged,
+						Data: protocol.SessionStateChanged{SessionID: cmd.SessionID, Status: protocol.SessionDone},
+						Ts:   time.Now().UTC(),
+					}))
+				}
+			}()
 
-	_, st, ts, auth := newTestHub(t)
-	c, nodeID := dialNode(t, ts, st, uniqueName("gate-pass-node"))
-	defer func() { _ = c.Close() }()
-
-	// Scripted node: mirror an all-done todo list, then report done. A second
-	// task gets no todos at all (zero-subtask branch).
-	go func() {
-		for {
-			var env protocol.Envelope
-			if err := c.ReadJSON(&env); err != nil {
-				return
+			task := createWorkspaceAndTask(t, auth.token, ts, nodeID)
+			if task.SessionID == "" {
+				t.Fatalf("task has no session: %+v", task)
 			}
-			if env.Type != protocol.MsgTaskStart {
-				continue
-			}
-			var cmd protocol.TaskStartCommand
-			if err := env.Decode(&cmd); err != nil {
-				continue
-			}
-			_ = c.WriteJSON(protocol.NewEnvelope(protocol.MsgTodoUpdate, protocol.TodoUpdate{
-				SessionID: cmd.SessionID,
-				Todos: []protocol.Todo{
-					{ID: "1", Title: "Research", Status: protocol.SubtaskDone},
-					{ID: "2", Title: "Implement", Status: protocol.SubtaskDone},
-				},
-			}))
-			_ = c.WriteJSON(protocol.NewEnvelope(protocol.MsgEvent, protocol.Event{
-				Type: protocol.EvSessionStateChanged,
-				Data: protocol.SessionStateChanged{SessionID: cmd.SessionID, Status: protocol.SessionDone},
-				Ts:   time.Now().UTC(),
-			}))
-		}
-	}()
+			ctx := context.Background()
 
-	task := createWorkspaceAndTask(t, auth.token, ts, nodeID)
-	if task.SessionID == "" {
-		t.Fatalf("task has no session: %+v", task)
-	}
-	ctx := context.Background()
-
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		got, err := st.Queries().GetTask(ctx, task.ID)
-		if err == nil && got.Status == protocol.TaskDone {
-			return // all-done subtasks: completes as before
-		}
-		if time.Now().After(deadline) {
-			status := ""
-			if err == nil {
-				status = string(got.Status)
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				got, err := st.Queries().GetTask(ctx, task.ID)
+				if err == nil && got.Status == protocol.TaskAwaitingUser {
+					break
+				}
+				if time.Now().After(deadline) {
+					status := ""
+					if err == nil {
+						status = string(got.Status)
+					}
+					t.Fatalf("task did not park for review; last status=%q", status)
+				}
+				time.Sleep(100 * time.Millisecond)
 			}
-			t.Fatalf("task with all-done subtasks did not complete; last status=%q", status)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
 
-// TestCompletionGateZeroSubtasksCompletes asserts the zero-subtask branch: a
-// done session with no mirrored todos at all still completes the task.
-func TestCompletionGateZeroSubtasksCompletes(t *testing.T) {
-	if testing.Short() {
-		t.Skip("hub integration test needs a live Postgres; skipped under -short")
-	}
-
-	_, st, ts, auth := newTestHub(t)
-	c, nodeID := dialNode(t, ts, st, uniqueName("gate-zero-node"))
-	defer func() { _ = c.Close() }()
-
-	go func() {
-		for {
-			var env protocol.Envelope
-			if err := c.ReadJSON(&env); err != nil {
-				return
+			// The session itself is done: the gate only holds the task.
+			sess, err := st.Queries().GetSession(ctx, task.SessionID)
+			if err != nil || sess.Status != protocol.SessionDone {
+				t.Fatalf("session status = %q (err %v), want done", sess.Status, err)
 			}
-			if env.Type != protocol.MsgTaskStart {
-				continue
-			}
-			var cmd protocol.TaskStartCommand
-			if err := env.Decode(&cmd); err != nil {
-				continue
-			}
-			// No todo update at all: report done immediately.
-			_ = c.WriteJSON(protocol.NewEnvelope(protocol.MsgEvent, protocol.Event{
-				Type: protocol.EvSessionStateChanged,
-				Data: protocol.SessionStateChanged{SessionID: cmd.SessionID, Status: protocol.SessionDone},
-				Ts:   time.Now().UTC(),
-			}))
-		}
-	}()
 
-	task := createWorkspaceAndTask(t, auth.token, ts, nodeID)
-	if task.SessionID == "" {
-		t.Fatalf("task has no session: %+v", task)
-	}
-	ctx := context.Background()
-
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		got, err := st.Queries().GetTask(ctx, task.ID)
-		if err == nil && got.Status == protocol.TaskDone {
-			return // zero subtasks: completes as before
-		}
-		if time.Now().After(deadline) {
-			status := ""
-			if err == nil {
-				status = string(got.Status)
+			// Only the operator completes it.
+			resp, raw := patchRaw(t, auth.token, ts.URL+"/api/tasks/"+task.ID, map[string]any{"status": "done"})
+			requireStatus(t, "operator completes review", resp, raw, http.StatusOK)
+			stored, err := st.Queries().GetTask(ctx, task.ID)
+			if err != nil || stored.Status != protocol.TaskDone {
+				t.Fatalf("task status after operator completion = %q (err %v), want done", stored.Status, err)
 			}
-			t.Fatalf("task with zero subtasks did not complete; last status=%q", status)
-		}
-		time.Sleep(100 * time.Millisecond)
+			if stored.CancelledAt != nil {
+				t.Fatalf("review completion recorded as a cancellation: %+v", stored)
+			}
+		})
 	}
 }
 

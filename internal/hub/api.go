@@ -771,12 +771,16 @@ func validTaskStatus(s protocol.TaskStatus) bool {
 }
 
 // canTransitionTask is the manual (PATCH) transition table. Manual moves are a
-// narrow window: running may pause back to waiting or be marked done, and an
-// awaiting_user task may resume or be marked done. `waiting` is reserved for
-// dispatch (POST .../start owns waiting -> running), `awaiting_user` is entered
-// only by the agent's session derivation, and `done` is terminal. Same-status
-// writes are idempotent. Internal session->task derivation (moveTaskTo)
-// bypasses this table.
+// narrow window: running may pause back to waiting or be marked done, and a
+// task parked for review may be completed. `waiting` is reserved for dispatch
+// (POST .../start owns waiting -> running), `awaiting_user` is entered only by
+// the agent's session derivation (a finished turn parks every task there), and
+// `done` is terminal. Same-status writes are idempotent. Internal
+// session->task derivation (moveTaskTo) bypasses this table.
+//
+// Review completion is the only manual exit from awaiting_user: the session
+// behind a review-parked task has already ended, so "moving it back to
+// running" would leave the card pending on work nothing is executing.
 func canTransitionTask(from, to protocol.TaskStatus) bool {
 	if from == to {
 		return true
@@ -785,7 +789,7 @@ func canTransitionTask(from, to protocol.TaskStatus) bool {
 	case protocol.TaskRunning:
 		return to == protocol.TaskWaiting || to == protocol.TaskDone
 	case protocol.TaskAwaitingUser:
-		return to == protocol.TaskRunning || to == protocol.TaskDone
+		return to == protocol.TaskDone
 	case protocol.TaskFailed:
 		// Failed work is terminal, but the operator may resolve it by hand
 		// (the board's move-to-done).
@@ -1050,8 +1054,8 @@ func (h *Hub) resumeAwaitingSession(w http.ResponseWriter, r *http.Request, ctx 
 	inserted := h.recordUserMessage(ctx, id, msgText)
 
 	// Locked decision: resume the parent task in lock-step with the session so
-	// the board clears "waiting for user" immediately.
-	h.resumeTaskOnReply(ctx, id)
+	// the board clears the review/paused column immediately.
+	h.reopenTaskOnResume(ctx, id)
 
 	// Broadcast only after the status update commits.
 	h.bus.Publish(protocol.Event{

@@ -13,7 +13,7 @@
       "body": "{{title}}"
     },
     "awaiting_user": {
-      "title": "Task needs your input",
+      "title": "Task awaiting review",
       "body": "{{title}}"
     },
     "done": {

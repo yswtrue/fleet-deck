@@ -8,16 +8,22 @@ import type { Event as ProtocolEvent, Task, Subtask } from '../gen/protocol/inde
 
 type SessionStatus = 'waiting' | 'running' | 'done' | 'failed' | 'awaiting_user'
 
+// mapSessionStatus mirrors the hub's session -> task derivation
+// (`taskStatusFor` + the review gate in `syncTaskFromSession`). A session that
+// ends automatically parks its task in awaiting_user; only the operator
+// completes a task, so a live `done` session must not move the card to Done.
 function mapSessionStatus(status: SessionStatus): Task['status'] {
   switch (status) {
     case 'waiting':
       return 'waiting'
     case 'running':
       return 'running'
-    case 'awaiting_user':
+    case 'done':
       return 'awaiting_user'
+    case 'failed':
+      return 'failed'
     default:
-      return 'done'
+      return 'awaiting_user'
   }
 }
 
@@ -178,14 +184,15 @@ export function useTaskBoard(workspaceId: string, q = '', archived = false) {
 /**
  * TASK_STATUS_TRANSITIONS lists the hub-legal manual task status moves. The
  * move menu is a narrow window: `waiting` cards are start + archive only
- * (dispatch owns waiting -> running), `awaiting_user` is entered only by the
- * agent's session derivation, and `done` is terminal — finished tasks expose
- * no move actions at all.
+ * (dispatch owns waiting -> running), a review-parked `awaiting_user` card can
+ * only be completed (its session already ended; continuing the conversation in
+ * the session view is what reopens it), and `done` is terminal — finished
+ * tasks expose no move actions at all.
  */
 export const TASK_STATUS_TRANSITIONS: Record<Task['status'], Task['status'][]> = {
   waiting: [],
   running: ['waiting', 'done'],
-  awaiting_user: ['running', 'done'],
+  awaiting_user: ['done'],
   done: [],
   failed: ['done'],
 }

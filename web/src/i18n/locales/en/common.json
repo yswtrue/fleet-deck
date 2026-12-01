@@ -3,7 +3,7 @@
     "waiting": "Waiting",
     "running": "Running",
     "done": "Done",
-    "awaiting_user": "Awaiting you",
+    "awaiting_user": "Awaiting review",
     "failed": "Failed",
     "online": "Online",
     "offline": "Offline"

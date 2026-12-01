@@ -22,7 +22,7 @@
     "region": "{{status}} tasks",
     "count": "{{count}} tasks",
     "empty": "Nothing here yet",
-    "attention": "Needs attention"
+    "attention": "Review"
   },
   "card": {
     "aria": "Task {{title}}, status {{status}}",

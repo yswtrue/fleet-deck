@@ -13,7 +13,7 @@
       "body": "{{title}}"
     },
     "awaiting_user": {
-      "title": "任务需要你的确认",
+      "title": "任务待审核",
       "body": "{{title}}"
     },
     "done": {
