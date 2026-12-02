@@ -1,0 +1,306 @@
+// Package gitx creates and finalizes the per-task git worktrees FleetDeck
+// runs isolated agent sessions in. Every operation shells out to git on the
+// node host; the hub only bookkeeps the resulting path/branch.
+//
+// Layout: a task's checkout lives next to the repository root (never inside
+// it, which would pollute the main worktree's status):
+//
+//	<parent of repo root>/.fleetdeck-worktrees/<task-short>-<base>
+//
+// The branch is cut from the repository's currently checked-out branch, so a
+// merge target always exists and is a branch (a detached HEAD is rejected).
+package gitx
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+
+	"fleetdeck/internal/protocol"
+)
+
+// Worktree identifies one task checkout.
+type Worktree struct {
+	// Repo is the resolved repository root the checkout was cut from.
+	Repo string
+	// Path is the checkout directory.
+	Path string
+	// Branch is the task branch (fleetdeck/<task-short>).
+	Branch string
+	// Base is the repository branch the task branch was cut from.
+	Base string
+}
+
+// ErrNotARepository reports a workspace that is not inside a git repository.
+var ErrNotARepository = errors.New("workspace is not inside a git repository")
+
+// repoLocks serializes git operations per repository: two tasks merging into
+// the same base branch at once would race on the index.
+var repoLocks sync.Map // map[string]*sync.Mutex
+
+func lockFor(repo string) *sync.Mutex {
+	m, _ := repoLocks.LoadOrStore(repo, &sync.Mutex{})
+	return m.(*sync.Mutex)
+}
+
+// ResolveRepo returns the repository root containing the workspace directory.
+func ResolveRepo(ctx context.Context, workspacePath string) (string, error) {
+	out, err := run(ctx, workspacePath, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrNotARepository, err)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// Create cuts a new worktree for taskID from the repository's current branch.
+// An already-registered checkout at the computed path is reused (a retried
+// task must not fail because its checkout survived).
+func Create(ctx context.Context, workspacePath, taskID string) (Worktree, error) {
+	repo, err := ResolveRepo(ctx, workspacePath)
+	if err != nil {
+		return Worktree{}, err
+	}
+	mu := lockFor(repo)
+	mu.Lock()
+	defer mu.Unlock()
+
+	base, err := currentBranch(ctx, repo)
+	if err != nil {
+		return Worktree{}, err
+	}
+
+	short := shortID(taskID)
+	branch, err := availableBranch(ctx, repo, short)
+	if err != nil {
+		return Worktree{}, err
+	}
+	path := filepath.Join(filepath.Dir(repo), ".fleetdeck-worktrees", short+"-"+base)
+
+	registered, err := worktreeRegistered(ctx, repo, path)
+	if err != nil {
+		return Worktree{}, err
+	}
+	if !registered {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return Worktree{}, fmt.Errorf("create worktree parent: %w", err)
+		}
+		// Reuse an existing branch (a retry after the checkout was removed).
+		if _, err := run(ctx, repo, "rev-parse", "--verify", "refs/heads/"+branch); err == nil {
+			_, err = run(ctx, repo, "worktree", "add", path, branch)
+		} else {
+			_, err = run(ctx, repo, "worktree", "add", "-b", branch, path, base)
+		}
+		if err != nil {
+			return Worktree{}, fmt.Errorf("git worktree add: %w", err)
+		}
+	}
+	return Worktree{Repo: repo, Path: path, Branch: branch, Base: base}, nil
+}
+
+// Status reports how far the checkout moved from its base and how much work
+// is uncommitted.
+func Status(ctx context.Context, wt Worktree) (protocol.WorktreeStatus, error) {
+	status := protocol.WorktreeStatus{Path: wt.Path, Branch: wt.Branch, Base: wt.Base}
+
+	if out, err := run(ctx, wt.Path, "rev-list", "--count", wt.Base+"..HEAD"); err == nil {
+		if n, convErr := strconv.Atoi(strings.TrimSpace(out)); convErr == nil {
+			status.Commits = n
+		}
+	}
+	if out, err := run(ctx, wt.Path, "status", "--porcelain"); err == nil {
+		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+			if strings.TrimSpace(line) != "" {
+				status.DirtyFiles++
+			}
+		}
+	}
+	// Diff from the base commit through the working tree: committed and
+	// uncommitted changes in one number (untracked files are covered by
+	// DirtyFiles only).
+	if out, err := run(ctx, wt.Path, "diff", "--shortstat", wt.Base); err == nil {
+		status.Insertions, status.Deletions = parseShortstat(out)
+	}
+	return status, nil
+}
+
+// Merge commits any pending work in the checkout, merges its branch into the
+// base branch in the main worktree, then removes the checkout (the branch is
+// kept). A conflict aborts the merge and returns the conflicting paths.
+func Merge(ctx context.Context, wt Worktree, message string) ([]string, error) {
+	mu := lockFor(wt.Repo)
+	mu.Lock()
+	defer mu.Unlock()
+
+	if out, err := run(ctx, wt.Repo, "status", "--porcelain"); err != nil {
+		return nil, fmt.Errorf("inspect repository: %w", err)
+	} else if strings.TrimSpace(out) != "" {
+		return nil, errors.New("the repository has uncommitted changes; commit or stash them first")
+	}
+	current, err := currentBranch(ctx, wt.Repo)
+	if err != nil {
+		return nil, err
+	}
+	if current != wt.Base {
+		return nil, fmt.Errorf("the repository is on branch %q, not the worktree base %q", current, wt.Base)
+	}
+
+	// Everything the agent produced must be on the branch before merging.
+	if _, err := run(ctx, wt.Path, "add", "-A"); err != nil {
+		return nil, fmt.Errorf("stage worktree changes: %w", err)
+	}
+	if out, err := run(ctx, wt.Path, "status", "--porcelain"); err != nil {
+		return nil, fmt.Errorf("inspect worktree changes: %w", err)
+	} else if strings.TrimSpace(out) != "" {
+		msg := strings.TrimSpace(message)
+		if msg == "" {
+			msg = "FleetDeck task changes"
+		}
+		if _, err := run(ctx, wt.Path,
+			"-c", "user.name=FleetDeck", "-c", "user.email=fleetdeck@localhost",
+			"commit", "-m", msg); err != nil {
+			return nil, fmt.Errorf("commit worktree changes: %w", err)
+		}
+	}
+
+	if _, err := run(ctx, wt.Repo, "merge", "--no-ff", "-m",
+		fmt.Sprintf("fleetdeck: merge %s", wt.Branch), wt.Branch); err != nil {
+		conflicts := conflictedFiles(ctx, wt.Repo)
+		_, _ = run(ctx, wt.Repo, "merge", "--abort")
+		if len(conflicts) > 0 {
+			return conflicts, err
+		}
+		return nil, fmt.Errorf("merge %s: %w", wt.Branch, err)
+	}
+	// The merge landed; a stale checkout is noise from here on.
+	_, _ = run(ctx, wt.Repo, "worktree", "remove", "--force", wt.Path)
+	_, _ = run(ctx, wt.Repo, "worktree", "prune")
+	return nil, nil
+}
+
+// Discard removes the checkout and deletes its branch.
+func Discard(ctx context.Context, wt Worktree) error {
+	mu := lockFor(wt.Repo)
+	mu.Lock()
+	defer mu.Unlock()
+
+	_, _ = run(ctx, wt.Repo, "worktree", "remove", "--force", wt.Path)
+	_, _ = run(ctx, wt.Repo, "worktree", "prune")
+	if wt.Branch != "" {
+		if _, err := run(ctx, wt.Repo, "branch", "-D", wt.Branch); err != nil {
+			return fmt.Errorf("delete branch %s: %w", wt.Branch, err)
+		}
+	}
+	return nil
+}
+
+// Cleanup removes the checkout but keeps its branch, so an archived task's
+// commits are still reachable while the directory is freed.
+func Cleanup(ctx context.Context, wt Worktree) error {
+	mu := lockFor(wt.Repo)
+	mu.Lock()
+	defer mu.Unlock()
+
+	_, _ = run(ctx, wt.Repo, "worktree", "remove", "--force", wt.Path)
+	_, _ = run(ctx, wt.Repo, "worktree", "prune")
+	return nil
+}
+
+// ---- helpers ---------------------------------------------------------------
+
+func run(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", errors.New(msg)
+	}
+	return string(out), nil
+}
+
+func currentBranch(ctx context.Context, repo string) (string, error) {
+	out, err := run(ctx, repo, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("resolve base branch: %w", err)
+	}
+	branch := strings.TrimSpace(out)
+	if branch == "HEAD" {
+		return "", errors.New("the repository is in detached HEAD state; check out a branch before using worktrees")
+	}
+	return branch, nil
+}
+
+func shortID(taskID string) string {
+	id := strings.ReplaceAll(taskID, "-", "")
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	if id == "" {
+		id = "task"
+	}
+	return id
+}
+
+func availableBranch(ctx context.Context, repo, short string) (string, error) {
+	for i := range 20 {
+		name := "fleetdeck/" + short
+		if i > 0 {
+			name = fmt.Sprintf("fleetdeck/%s-%d", short, i)
+		}
+		if _, err := run(ctx, repo, "rev-parse", "--verify", "refs/heads/"+name); err != nil {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("no free branch name for fleetdeck/%s", short)
+}
+
+func worktreeRegistered(ctx context.Context, repo, path string) (bool, error) {
+	out, err := run(ctx, repo, "worktree", "list", "--porcelain")
+	if err != nil {
+		return false, fmt.Errorf("list worktrees: %w", err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "worktree ") && strings.TrimSpace(strings.TrimPrefix(line, "worktree ")) == path {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func conflictedFiles(ctx context.Context, repo string) []string {
+	out, err := run(ctx, repo, "diff", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			files = append(files, line)
+		}
+	}
+	return files
+}
+
+var shortstatRe = regexp.MustCompile(`(\d+) insertions?\(\+\)|(\d+) deletions?\(-\)`)
+
+func parseShortstat(out string) (insertions, deletions int) {
+	for _, m := range shortstatRe.FindAllStringSubmatch(out, -1) {
+		if m[1] != "" {
+			insertions, _ = strconv.Atoi(m[1])
+		}
+		if m[2] != "" {
+			deletions, _ = strconv.Atoi(m[2])
+		}
+	}
+	return insertions, deletions
+}

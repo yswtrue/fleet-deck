@@ -27,22 +27,57 @@ type CreateTaskParams struct {
 	// TitleAuto marks a prompt-derived title the agent may replace with its
 	// own session title. False means the caller chose the title.
 	TitleAuto bool
+	// Worktree asks the node to run the task in an isolated git worktree.
+	WorktreeEnabled bool
 }
 
 // CreateTask inserts a task and returns the stored row.
 func (q *Queries) CreateTask(ctx context.Context, p CreateTaskParams) (protocol.Task, error) {
 	row, err := q.q.CreateTask(ctx, sqlcgen.CreateTaskParams{
-		WorkspaceID: p.WorkspaceID,
-		Title:       p.Title,
-		Prompt:      p.Prompt,
-		Status:      string(p.Status),
-		AgentType:   p.AgentType,
-		SortOrder:   int32(p.SortOrder),
-		AutoStart:   p.AutoStart,
-		TitleAuto:   p.TitleAuto,
+		WorkspaceID:     p.WorkspaceID,
+		Title:           p.Title,
+		Prompt:          p.Prompt,
+		Status:          string(p.Status),
+		AgentType:       p.AgentType,
+		SortOrder:       int32(p.SortOrder),
+		AutoStart:       p.AutoStart,
+		TitleAuto:       p.TitleAuto,
+		WorktreeEnabled: p.WorktreeEnabled,
 	})
 	if err != nil {
 		return protocol.Task{}, fmt.Errorf("store: create task: %w", err)
+	}
+	return taskFromRow(row), nil
+}
+
+// SetTaskWorktree records the checkout a node created for a task.
+func (q *Queries) SetTaskWorktree(ctx context.Context, id, path, branch, base string) (protocol.Task, error) {
+	row, err := q.q.SetTaskWorktree(ctx, sqlcgen.SetTaskWorktreeParams{
+		ID:             id,
+		WorktreePath:   pgtype.Text{String: path, Valid: path != ""},
+		WorktreeBranch: pgtype.Text{String: branch, Valid: branch != ""},
+		WorktreeBase:   pgtype.Text{String: base, Valid: base != ""},
+	})
+	if err != nil {
+		return protocol.Task{}, fmt.Errorf("store: set task worktree: %w", err)
+	}
+	return taskFromRow(row), nil
+}
+
+// SetTaskWorktreeMerged marks a task's branch as merged into its base.
+func (q *Queries) SetTaskWorktreeMerged(ctx context.Context, id string) (protocol.Task, error) {
+	row, err := q.q.SetTaskWorktreeMerged(ctx, id)
+	if err != nil {
+		return protocol.Task{}, fmt.Errorf("store: set task worktree merged: %w", err)
+	}
+	return taskFromRow(row), nil
+}
+
+// SetTaskWorktreeDiscarded marks a task's checkout as discarded.
+func (q *Queries) SetTaskWorktreeDiscarded(ctx context.Context, id string) (protocol.Task, error) {
+	row, err := q.q.SetTaskWorktreeDiscarded(ctx, id)
+	if err != nil {
+		return protocol.Task{}, fmt.Errorf("store: set task worktree discarded: %w", err)
 	}
 	return taskFromRow(row), nil
 }

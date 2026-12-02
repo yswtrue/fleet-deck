@@ -76,6 +76,25 @@
     "error": "任务未停止",
     "errorDetail": "任务未停止：{{message}}"
   },
+  "worktree": {
+    "title": "Worktree",
+    "branch": "分支",
+    "base": "基线",
+    "loading": "正在读取 worktree…",
+    "commits": "领先 {{count}} 个提交",
+    "changes": "{{files}} 个文件变更，+{{insertions}} −{{deletions}}",
+    "clean": "没有未同步的变更",
+    "merge": "合并到 {{base}}",
+    "mergeConfirm": "把这个 worktree 合并到 {{base}} 并将任务标记为完成？",
+    "discard": "丢弃",
+    "discardConfirm": "丢弃这个 worktree？其中的提交会被删除。",
+    "merged": "已合并",
+    "discarded": "已丢弃",
+    "mergedToast": "已合并到 {{base}}",
+    "discardedToast": "worktree 已丢弃",
+    "error": "worktree 操作失败",
+    "errorDetail": "worktree 操作失败：{{message}}"
+  },
   "panel": {
     "task": "任务",
     "subtasks": "子任务与待办",

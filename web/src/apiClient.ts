@@ -6,6 +6,7 @@ import type {
   Subtask,
   Task,
   Workspace,
+  WorktreeStatus,
 } from './gen/protocol/index.ts'
 
 /**
@@ -91,6 +92,11 @@ export interface CreateTaskInput {
   agent_type: string
   /** False creates a backlog task: it stays `waiting` until explicitly started. */
   auto_start?: boolean
+  /**
+   * Run the task in an isolated git worktree and branch cut from the
+   * workspace repository's current branch. Requires a git workspace.
+   */
+  worktree?: boolean
 }
 
 export interface PatchTaskInput {
@@ -549,6 +555,17 @@ export const apiClient = {
 
   patchTask: (id: string, patch: PatchTaskInput) =>
     fetchJson<Task>(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+
+  /** Change summary of a task's worktree, computed live by the owning node. */
+  getTaskWorktree: (id: string) => fetchJson<WorktreeStatus>(`/api/tasks/${id}/worktree`),
+
+  /** Merge the worktree branch into its base and complete the task. */
+  mergeTaskWorktree: (id: string) =>
+    fetchJson<Task>(`/api/tasks/${id}/worktree/merge`, { method: 'POST' }),
+
+  /** Remove the worktree and delete its branch. */
+  discardTaskWorktree: (id: string) =>
+    fetchJson<Task>(`/api/tasks/${id}/worktree/discard`, { method: 'POST' }),
 
   getSession: (id: string) => fetchJson<SessionSnapshot>(`/api/sessions/${id}`),
 

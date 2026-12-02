@@ -115,6 +115,18 @@ describe('TaskCard', () => {
     expect(screen.getByTestId('route').textContent).toBe('/')
   })
 
+  it('offers Stop only while running — awaiting_user may already be finished', () => {
+    // `awaiting_user` covers a finished turn parked for review (session done,
+    // /cancel would 409) as well as a paused ask; the session view stops the
+    // latter. The card has no session status, so it must not guess.
+    const awaiting = renderCard({ ...task, status: 'awaiting_user' })
+    expect(screen.queryByRole('button', { name: 'Stop Fix the flaky test' })).toBeNull()
+    awaiting.unmount()
+
+    renderCard({ ...task, status: 'running' })
+    expect(screen.getByRole('button', { name: 'Stop Fix the flaky test' })).toBeTruthy()
+  })
+
   it('PATCHes {status} and confirms with a success toast', async () => {
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ ...task, status: 'done' }), {
@@ -189,6 +201,15 @@ describe('TaskCard', () => {
     await waitFor(() => expect(document.body.textContent).toContain('moved to Done'), {
       timeout: 3000,
     })
+  })
+
+  it('shows the worktree branch chip', () => {
+    renderCard({
+      ...task,
+      status: 'running',
+      worktree: { path: '/tmp/wt', branch: 'fleetdeck/abcd1234', base: 'main' },
+    })
+    expect(screen.getByText('fleetdeck/abcd1234')).toBeTruthy()
   })
 
   it('a backlog task shows a Backlog chip (not the no-session badge) and starts via POST', async () => {

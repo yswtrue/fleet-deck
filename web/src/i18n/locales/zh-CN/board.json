@@ -85,6 +85,8 @@
     "noAgents": "该节点尚未注册任何 agent。",
     "autoStartLabel": "立即启动",
     "autoStartHelp": "关闭则创建为待办任务：等待你手动启动。",
+    "worktreeLabel": "独立 worktree",
+    "worktreeHelp": "在独立的 git worktree 和分支中运行，多个任务并行时互不干扰。要求工作区是 git 仓库并处于某个分支上。",
     "promptRequired": "请描述要让 agent 做什么",
     "commandMenu": "斜杠指令",
     "titleHelp": "留空则由 agent 自动命名；命名前先显示 Prompt 的第一行。"

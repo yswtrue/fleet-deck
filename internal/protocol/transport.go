@@ -41,6 +41,8 @@ const (
 	// MsgSessionTitle reports a title the agent assigned to its session so the
 	// hub can backfill a provisional task title.
 	MsgSessionTitle = "session.title"
+	// MsgTaskWorktree reports the git worktree a node created for a task.
+	MsgTaskWorktree = "task.worktree"
 
 	// Hub -> Node.
 	MsgRegisterResponse  = "register_response"
@@ -51,9 +53,11 @@ const (
 	MsgSessionHistory    = "session.history_req"
 	MsgSessionTranscript = "session.transcript_req"
 	MsgFSList            = "fs.list_req"
+	MsgWorktree          = "worktree.req"
 
 	// Node -> Hub (responses to hub requests).
 	MsgSessionHistoryResp    = "session.history_resp"
 	MsgSessionTranscriptResp = "session.transcript_resp"
 	MsgFSListResp            = "fs.list_resp"
+	MsgWorktreeResp          = "worktree.resp"
 )

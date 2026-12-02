@@ -117,12 +117,11 @@ export function TaskCard({
   const canEdit = !task.session_id
   const canArchive =
     (task.status === 'done' || task.status === 'failed' || task.status === 'waiting') && !isArchived
-  // A live session is the only thing a stop can act on; the node cancels the
-  // turn and reports the task failed.
-  const canStop =
-    (task.status === 'running' || task.status === 'awaiting_user') &&
-    !!task.session_id &&
-    !isArchived
+  // Only a turn in flight can be stopped: the hub's /cancel accepts a running
+  // session, and `awaiting_user` covers both a session paused on a question
+  // and a finished turn parked for review (session already done → 409). The
+  // session view knows the real session state and stops a paused ask there.
+  const canStop = task.status === 'running' && !!task.session_id && !isArchived
 
   const openSession = () => {
     if (task.session_id) {
@@ -252,6 +251,11 @@ export function TaskCard({
               {statusLabel(task.status)}
             </span>
             <span className={styles.agentChip}>{task.agent_type}</span>
+            {task.worktree?.branch && (
+              <span className={styles.agentChip} title={task.worktree.path ?? task.worktree.branch}>
+                {task.worktree.branch}
+              </span>
+            )}
             {!task.session_id && !isBacklog && (
               <span className={styles.noSessionChip} title={t('card.noSessionHint')}>
                 {t('card.noSession')}

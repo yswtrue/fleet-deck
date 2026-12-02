@@ -1065,6 +1065,31 @@
     },
     "Task": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "Worktree": {
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "branch": {
+              "type": "string"
+            },
+            "base": {
+              "type": "string"
+            },
+            "merged_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "discarded_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
+        }
+      },
       "properties": {
         "id": {
           "type": "string"
@@ -1115,6 +1140,9 @@
         "updated_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "worktree": {
+          "$ref": "#/$defs/Worktree"
         }
       },
       "additionalProperties": false,
@@ -1185,6 +1213,9 @@
             "updated_at": {
               "type": "string",
               "format": "date-time"
+            },
+            "worktree": {
+              "$ref": "#/$defs/Worktree"
             }
           },
           "additionalProperties": false,
@@ -1200,6 +1231,29 @@
             "created_at",
             "updated_at"
           ]
+        },
+        "Worktree": {
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "branch": {
+              "type": "string"
+            },
+            "base": {
+              "type": "string"
+            },
+            "merged_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "discarded_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object"
         }
       },
       "properties": {
@@ -1306,6 +1360,9 @@
         },
         "user_message": {
           "$ref": "#/$defs/Message"
+        },
+        "worktree": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -1437,6 +1494,34 @@
       "required": [
         "task_id",
         "title"
+      ]
+    },
+    "TaskWorktree": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "task_id": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "task_id"
       ]
     },
     "Todo": {
@@ -1771,6 +1856,67 @@
         "path",
         "auto_allow_scope",
         "created_at"
+      ]
+    },
+    "Worktree": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "merged_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "discarded_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "WorktreeStatus": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "commits": {
+          "type": "integer"
+        },
+        "dirty_files": {
+          "type": "integer"
+        },
+        "insertions": {
+          "type": "integer"
+        },
+        "deletions": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "path",
+        "branch",
+        "base",
+        "commits",
+        "dirty_files",
+        "insertions",
+        "deletions"
       ]
     }
   },

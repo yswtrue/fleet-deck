@@ -144,6 +144,16 @@ func taskFromRow(r sqlcgen.Task) protocol.Task {
 	if r.SessionID != nil {
 		sessionID = *r.SessionID
 	}
+	var worktree *protocol.Worktree
+	if r.WorktreeEnabled || r.WorktreePath.Valid {
+		worktree = &protocol.Worktree{
+			Path:        r.WorktreePath.String,
+			Branch:      r.WorktreeBranch.String,
+			Base:        r.WorktreeBase.String,
+			MergedAt:    r.WorktreeMergedAt,
+			DiscardedAt: r.WorktreeDiscardedAt,
+		}
+	}
 	return protocol.Task{
 		ID:          r.ID,
 		WorkspaceID: r.WorkspaceID,
@@ -158,6 +168,7 @@ func taskFromRow(r sqlcgen.Task) protocol.Task {
 		CancelledAt: r.CancelledAt,
 		CreatedAt:   r.CreatedAt,
 		UpdatedAt:   r.UpdatedAt,
+		Worktree:    worktree,
 		TitleAuto:   r.TitleAuto,
 	}
 }

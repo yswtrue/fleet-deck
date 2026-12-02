@@ -1,6 +1,29 @@
 -- name: CreateTask :one
-INSERT INTO task (workspace_id, title, prompt, status, agent_type, sort_order, auto_start, title_auto)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO task (workspace_id, title, prompt, status, agent_type, sort_order, auto_start, title_auto, worktree_enabled)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING *;
+
+-- name: SetTaskWorktree :one
+UPDATE task
+SET worktree_path = $2,
+    worktree_branch = $3,
+    worktree_base = $4,
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: SetTaskWorktreeMerged :one
+UPDATE task
+SET worktree_merged_at = now(),
+    updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: SetTaskWorktreeDiscarded :one
+UPDATE task
+SET worktree_discarded_at = now(),
+    updated_at = now()
+WHERE id = $1
 RETURNING *;
 
 -- name: GetTask :one

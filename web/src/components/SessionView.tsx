@@ -154,6 +154,43 @@ export function SessionView({ sessionId, task }: SessionViewProps) {
     queryFn: () => api.listSubtasks(taskId),
     enabled: !!taskId,
   })
+
+  // Worktree review: the checkout summary is computed live by the owning
+  // node. Finalizing (merge/discard) is the operator's call and completes a
+  // review-parked task.
+  const worktree = resolvedTask?.worktree
+  const worktreeActive = !!worktree?.path && !worktree.merged_at && !worktree.discarded_at
+  const worktreeQuery = useQuery({
+    queryKey: ['task-worktree', taskId, worktree?.path],
+    queryFn: () => api.getTaskWorktree(taskId),
+    enabled: !!taskId && worktreeActive,
+  })
+  const [worktreeBusy, setWorktreeBusy] = useState<'merge' | 'discard' | null>(null)
+  const finalizeWorktree = async (action: 'merge' | 'discard') => {
+    if (!taskId) return
+    setWorktreeBusy(action)
+    try {
+      const updated =
+        action === 'merge'
+          ? await api.mergeTaskWorktree(taskId)
+          : await api.discardTaskWorktree(taskId)
+      void queryClient.invalidateQueries({ queryKey: ['tasks', updated.workspace_id] })
+      void refetchSnapshot()
+      messageApi.success(
+        action === 'merge'
+          ? t('worktree.mergedToast', { base: updated.worktree?.base ?? worktree?.base ?? '' })
+          : t('worktree.discardedToast')
+      )
+    } catch (err) {
+      messageApi.warning(
+        err instanceof Error
+          ? t('worktree.errorDetail', { message: err.message })
+          : t('worktree.error')
+      )
+    } finally {
+      setWorktreeBusy(null)
+    }
+  }
   const handleSessionEvent = useCallback(
     (event: ProtocolEvent) => {
       const evt = dispatchEvent(event)
@@ -534,6 +571,72 @@ export function SessionView({ sessionId, task }: SessionViewProps) {
               </ul>
             )}
           </section>
+          {worktree?.path && (
+            <section className={styles.panel}>
+              <h3 className={styles.panelTitle}>{t('worktree.title')}</h3>
+              <dl className={styles.meta}>
+                <div className={styles.metaRow}>
+                  <dt>{t('worktree.branch')}</dt>
+                  <dd>
+                    <code>{worktree.branch}</code>
+                  </dd>
+                </div>
+                <div className={styles.metaRow}>
+                  <dt>{t('worktree.base')}</dt>
+                  <dd>
+                    <code>{worktree.base}</code>
+                  </dd>
+                </div>
+              </dl>
+              {worktreeActive ? (
+                <>
+                  {worktreeQuery.isLoading ? (
+                    <p className={styles.muted}>{t('worktree.loading')}</p>
+                  ) : worktreeQuery.data ? (
+                    <p className={styles.muted}>
+                      {t('worktree.commits', { count: worktreeQuery.data.commits })} ·{' '}
+                      {worktreeQuery.data.dirty_files > 0
+                        ? t('worktree.changes', {
+                            files: worktreeQuery.data.dirty_files,
+                            insertions: worktreeQuery.data.insertions,
+                            deletions: worktreeQuery.data.deletions,
+                          })
+                        : t('worktree.clean')}
+                    </p>
+                  ) : null}
+                  {!isRunning && (
+                    <div className={styles.worktreeActions}>
+                      <Popconfirm
+                        title={t('worktree.mergeConfirm', { base: worktree.base ?? '' })}
+                        okText={t('worktree.merge', { base: worktree.base ?? '' })}
+                        cancelText={t('common:actions.cancel')}
+                        onConfirm={() => void finalizeWorktree('merge')}
+                      >
+                        <Button type="primary" size="small" loading={worktreeBusy === 'merge'}>
+                          {t('worktree.merge', { base: worktree.base ?? '' })}
+                        </Button>
+                      </Popconfirm>
+                      <Popconfirm
+                        title={t('worktree.discardConfirm')}
+                        okText={t('worktree.discard')}
+                        cancelText={t('common:actions.cancel')}
+                        okButtonProps={{ danger: true }}
+                        onConfirm={() => void finalizeWorktree('discard')}
+                      >
+                        <Button danger size="small" loading={worktreeBusy === 'discard'}>
+                          {t('worktree.discard')}
+                        </Button>
+                      </Popconfirm>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className={styles.muted}>
+                  {worktree.merged_at ? t('worktree.merged') : t('worktree.discarded')}
+                </p>
+              )}
+            </section>
+          )}
           <SessionUsage sessionId={sessionId} />
           <section className={styles.panel}>
             <h3 className={styles.panelTitle}>{t('panel.session')}</h3>

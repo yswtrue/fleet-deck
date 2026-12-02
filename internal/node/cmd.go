@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"fleetdeck/internal/adapters"
+	"fleetdeck/internal/node/gitx"
 	"fleetdeck/internal/protocol"
 )
 
@@ -148,6 +149,15 @@ func (n *Node) handle(ctx context.Context, env protocol.Envelope) {
 		// A slow file server (network mount) must not stall adapter traffic.
 		go n.listDir(cmd)
 
+	case protocol.MsgWorktree:
+		var cmd protocol.WorktreeRequest
+		if err := env.Decode(&cmd); err != nil {
+			n.log.Warn("bad worktree.req payload", "err", err)
+			return
+		}
+		// git can take seconds (merge, worktree add); keep the read loop free.
+		go n.handleWorktree(cmd)
+
 	default:
 		n.log.Debug("ignoring unknown hub message", "type", env.Type)
 	}
@@ -195,6 +205,24 @@ func (n *Node) startSession(ctx context.Context, cmd protocol.TaskStartCommand) 
 	if !ok {
 		sink.Error(ctx, cmd.SessionID, fmt.Errorf("no adapter registered for agent_type %q", agentType))
 		return
+	}
+
+	// Isolated checkout: cut it before the adapter starts, so a failure is a
+	// clean session error rather than an agent running in the shared tree.
+	if cmd.Worktree {
+		wt, err := gitx.Create(ctx, cmd.WorkspacePath, cmd.TaskID)
+		if err != nil {
+			sink.Error(ctx, cmd.SessionID, fmt.Errorf("worktree: %w", err))
+			return
+		}
+		cmd.WorkspacePath = wt.Path
+		n.enqueue(protocol.NewEnvelope(protocol.MsgTaskWorktree, protocol.TaskWorktree{
+			TaskID:    cmd.TaskID,
+			SessionID: cmd.SessionID,
+			Path:      wt.Path,
+			Branch:    wt.Branch,
+			Base:      wt.Base,
+		}))
 	}
 
 	// The prompt opens the node-local transcript. The hub normally sends its

@@ -121,6 +121,23 @@ describe('NewTaskForm auto_start toggle', () => {
   })
 })
 
+describe('NewTaskForm worktree toggle', () => {
+  it('sends worktree: true when the switch is turned on', async () => {
+    mockFormFetch()
+    renderWithProviders(<NewTaskForm workspaceId="w-1" nodeId="n-1" onClose={() => {}} />)
+
+    fireEvent.change(await screen.findByPlaceholderText('Describe the task in detail…'), {
+      target: { value: 'Do the thing.' },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Isolated worktree' }))
+    await waitForAgentDefault()
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(taskPost()).toBeTruthy())
+    expect(JSON.parse(String(taskPost()?.[1]?.body))).toMatchObject({ worktree: true })
+  })
+})
+
 describe('NewTaskForm agent type', () => {
   it('preselects the node’s default_adapter over the first registered agent', async () => {
     // agent_types is sorted; the operator's default need not be first.

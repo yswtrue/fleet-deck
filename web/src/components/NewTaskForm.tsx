@@ -98,7 +98,7 @@ export function NewTaskForm({ workspaceId, nodeId, onClose }: NewTaskFormProps) 
         </Button>,
       ]}
     >
-      <Form {...formProps} layout="vertical" initialValues={{ auto_start: true }}>
+      <Form {...formProps} layout="vertical" initialValues={{ auto_start: true, worktree: false }}>
         <Form.Item
           label={t('form.autoStartLabel')}
           name="auto_start"
@@ -106,6 +106,14 @@ export function NewTaskForm({ workspaceId, nodeId, onClose }: NewTaskFormProps) 
           extra={t('form.autoStartHelp')}
         >
           <Switch aria-label={t('form.autoStartLabel')} />
+        </Form.Item>
+        <Form.Item
+          label={t('form.worktreeLabel')}
+          name="worktree"
+          valuePropName="checked"
+          extra={t('form.worktreeHelp')}
+        >
+          <Switch aria-label={t('form.worktreeLabel')} />
         </Form.Item>
         <Form.Item name="workspace_id" initialValue={workspaceId} hidden>
           <Input />

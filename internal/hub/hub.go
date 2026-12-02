@@ -71,6 +71,11 @@ type Hub struct {
 	fsMu   sync.Mutex
 	fsWait map[string]chan protocol.FSListResponse
 
+	// wtWait correlates proxied git-worktree requests with the node's
+	// worktree.resp payloads (see worktree.go).
+	wtMu   sync.Mutex
+	wtWait map[string]chan protocol.WorktreeResponse
+
 	// joinToken is the optional deployment-level pairing secret
 	// (FLEETDECK_NODE_JOIN_TOKEN). It lets automated deployments register
 	// nodes without a database-backed token; UI-minted tokens remain the
@@ -171,6 +176,7 @@ func New(ctx context.Context, st *store.Store, registry *adapters.Registry, c ca
 		histWait:         make(map[string]chan protocol.SessionHistoryResponse),
 		transcriptWait:   make(map[string]chan protocol.SessionTranscriptResponse),
 		fsWait:           make(map[string]chan protocol.FSListResponse),
+		wtWait:           make(map[string]chan protocol.WorktreeResponse),
 		// Deployment-level pairing secret for automated nodes; unset means only
 		// UI-minted single-use tokens can register a new node.
 		joinToken: os.Getenv("FLEETDECK_NODE_JOIN_TOKEN"),
@@ -845,6 +851,12 @@ func (h *Hub) resumeRetry(ctx context.Context, task protocol.Task) bool {
 	if err != nil || !h.nodeOnline(workspace.NodeID) {
 		return false
 	}
+	// A worktree task continues in its checkout, not the shared tree; a
+	// finalized one has no checkout left, so it runs in the workspace again.
+	workspacePath := workspace.Path
+	if wt := task.Worktree; wt != nil && wt.Path != "" && wt.MergedAt == nil && wt.DiscardedAt == nil {
+		workspacePath = wt.Path
+	}
 	// A resume clears the terminal ended_at: the session is live again.
 	if err := q.UpdateSessionStatus(ctx, session.ID, protocol.SessionRunning, nil); err != nil {
 		h.log.Warn("retry resume: reopen session", "task_id", task.ID,
@@ -869,7 +881,7 @@ func (h *Hub) resumeRetry(ctx context.Context, task protocol.Task) bool {
 		SessionID:         session.ID,
 		TaskID:            task.ID,
 		AgentType:         session.AgentType,
-		WorkspacePath:     workspace.Path,
+		WorkspacePath:     workspacePath,
 		AutoAllowScope:    workspace.AutoAllowScope,
 		AutoTitle:         task.TitleAuto,
 		ExternalSessionID: session.ExternalSessionID,
@@ -952,15 +964,33 @@ func (h *Hub) dispatchTask(ctx context.Context, task protocol.Task) (protocol.Ta
 		})
 	}
 
+	// A worktree task runs in its checkout once the node has created one; on a
+	// first dispatch the node cuts it (Worktree=true) and reports the path
+	// back. A retry whose checkout already exists resumes straight into it.
+	workspacePath := workspace.Path
+	createWorktree := false
+	if wt := updated.Worktree; wt != nil {
+		switch {
+		case wt.MergedAt != nil || wt.DiscardedAt != nil:
+			// A finalized checkout no longer exists; later work runs in the
+			// shared workspace again.
+		case wt.Path != "":
+			workspacePath = wt.Path
+		default:
+			createWorktree = true
+		}
+	}
+
 	env := protocol.NewEnvelope(protocol.MsgTaskStart, protocol.TaskStartCommand{
 		TaskID:         updated.ID,
 		SessionID:      session.ID,
 		AgentType:      updated.AgentType,
 		Prompt:         updated.Prompt,
-		WorkspacePath:  workspace.Path,
+		WorkspacePath:  workspacePath,
 		AutoAllowScope: workspace.AutoAllowScope,
 		AutoTitle:      updated.TitleAuto,
 		UserMessage:    promptMessage,
+		Worktree:       createWorktree,
 	})
 	if !h.sendToNode(workspace.NodeID, env) {
 		h.log.Warn("could not deliver task.start to node", "task_id", updated.ID, "node_id", workspace.NodeID)

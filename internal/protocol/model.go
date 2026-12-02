@@ -129,6 +129,21 @@ type Workspace struct {
 	CreatedAt      time.Time      `json:"created_at"`
 }
 
+// Worktree is a task's opt-in isolated git checkout. The hub only bookkeeps
+// it: the owning node resolves the repository root, creates the checkout at
+// dispatch, and reports the resulting path/branch/base back. MergedAt and
+// DiscardedAt record the operator's review outcome; both nil with a non-empty
+// Path means the checkout is still active.
+type Worktree struct {
+	Path   string `json:"path,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Base   string `json:"base,omitempty"`
+	// MergedAt marks a worktree whose branch was merged into Base.
+	MergedAt *time.Time `json:"merged_at,omitempty"`
+	// DiscardedAt marks a worktree removed without merging.
+	DiscardedAt *time.Time `json:"discarded_at,omitempty"`
+}
+
 // Task is a single agent session on a board.
 type Task struct {
 	ID          string     `json:"id"`
@@ -148,6 +163,9 @@ type Task struct {
 	CancelledAt *time.Time `json:"cancelled_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+	// Worktree is set for a task that asked for an isolated git checkout. The
+	// path/branch appear once the owning node has created it.
+	Worktree *Worktree `json:"worktree,omitempty"`
 	// TitleAuto marks a prompt-derived title the agent may replace with its
 	// own session title. Server-side only: the hub needs it when dispatching
 	// to decide whether to ask the agent for a name, but it is not part of the

@@ -76,6 +76,25 @@
     "error": "Task not stopped",
     "errorDetail": "Task not stopped: {{message}}"
   },
+  "worktree": {
+    "title": "Worktree",
+    "branch": "Branch",
+    "base": "Base",
+    "loading": "Reading worktree…",
+    "commits": "{{count}} commits ahead",
+    "changes": "{{files}} changed files, +{{insertions}} −{{deletions}}",
+    "clean": "No pending changes",
+    "merge": "Merge into {{base}}",
+    "mergeConfirm": "Merge this worktree into {{base}} and mark the task done?",
+    "discard": "Discard",
+    "discardConfirm": "Discard this worktree? Its commits are deleted.",
+    "merged": "Merged",
+    "discarded": "Discarded",
+    "mergedToast": "Merged into {{base}}",
+    "discardedToast": "Worktree discarded",
+    "error": "Worktree action failed",
+    "errorDetail": "Worktree action failed: {{message}}"
+  },
   "panel": {
     "task": "Task",
     "subtasks": "Subtasks & todos",

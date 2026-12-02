@@ -36,6 +36,7 @@ export interface ProtocolSchema {
   TaskStatsStatusCount?: TaskStatsStatusCount;
   TaskStatusChanged?: TaskStatusChanged;
   TaskTitleChanged?: TaskTitleChanged;
+  TaskWorktree?: TaskWorktree;
   Todo?: Todo;
   TodoUpdate?: TodoUpdate;
   TokenUsageByModel?: TokenUsageByModel;
@@ -43,6 +44,8 @@ export interface ProtocolSchema {
   TokenUsageTotals?: TokenUsageTotals;
   ToolCall?: ToolCall;
   Workspace?: Workspace;
+  Worktree?: Worktree;
+  WorktreeStatus?: WorktreeStatus;
 }
 export interface CancelCommand {
   session_id: string;
@@ -220,6 +223,14 @@ export interface Task {
   cancelled_at?: string;
   created_at: string;
   updated_at: string;
+  worktree?: Worktree;
+}
+export interface Worktree {
+  path?: string;
+  branch?: string;
+  base?: string;
+  merged_at?: string;
+  discarded_at?: string;
 }
 export interface TaskCreated {
   task: Task;
@@ -233,6 +244,7 @@ export interface TaskStartCommand {
   auto_allow_scope?: "none" | "workspace" | "all";
   auto_title?: boolean;
   user_message?: Message;
+  worktree?: boolean;
 }
 export interface TaskStats {
   created: number;
@@ -251,6 +263,14 @@ export interface TaskStatusChanged {
 export interface TaskTitleChanged {
   task_id: string;
   title: string;
+}
+export interface TaskWorktree {
+  task_id: string;
+  session_id?: string;
+  path?: string;
+  branch?: string;
+  base?: string;
+  error?: string;
 }
 export interface Todo {
   id: string;
@@ -294,4 +314,13 @@ export interface Workspace {
   path: string;
   auto_allow_scope: "none" | "workspace" | "all";
   created_at: string;
+}
+export interface WorktreeStatus {
+  path: string;
+  branch: string;
+  base: string;
+  commits: number;
+  dirty_files: number;
+  insertions: number;
+  deletions: number;
 }

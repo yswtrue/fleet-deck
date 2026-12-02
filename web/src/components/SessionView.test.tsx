@@ -79,12 +79,20 @@ function renderView(
     subtasks?: unknown[]
     failure?: string
     commands?: SessionCommand[]
+    worktree?: { path: string; branch: string; base: string }
+    worktreeStatus?: unknown
+    merge?: () => Promise<Response>
     subscribe?: (handler: (event: never) => void) => () => void
   } = {}
 ) {
   const snapshot = snapshotWith(sessionStatus, opts.partial, opts.thought, opts.failure)
   if (opts.pending) snapshot.pending_input = opts.pending
   if (opts.commands) snapshot.commands = opts.commands
+  if (opts.worktree)
+    snapshot.task = {
+      ...(snapshot.task as NonNullable<SessionSnapshot['task']>),
+      worktree: opts.worktree,
+    }
   fetchMock.mockImplementation((input: unknown) => {
     const url = String(input)
     if (url === '/api/sessions/s-1') return Promise.resolve(json(snapshot))
@@ -94,6 +102,22 @@ function renderView(
     if (url === '/api/nodes') return Promise.resolve(json([]))
     if (url.startsWith('/api/tasks/t-1/subtasks'))
       return Promise.resolve(json({ subtasks: opts.subtasks ?? [] }))
+    if (url === '/api/tasks/t-1/worktree')
+      return Promise.resolve(
+        json(
+          opts.worktreeStatus ?? {
+            path: '/tmp/wt',
+            branch: 'fleetdeck/abcd1234',
+            base: 'main',
+            commits: 1,
+            dirty_files: 2,
+            insertions: 3,
+            deletions: 1,
+          }
+        )
+      )
+    if (url === '/api/tasks/t-1/worktree/merge')
+      return (opts.merge ?? (() => Promise.resolve(json(snapshot.task))))()
     if (url === '/api/sessions/s-1/send') return (opts.send ?? (() => Promise.resolve(json({}))))()
     if (url === '/api/sessions/s-1/cancel')
       return (opts.cancel ?? (() => Promise.resolve(json({}))))()
@@ -296,6 +320,44 @@ describe('SessionView permission ask', () => {
     await waitFor(() =>
       expect(fetchMock.mock.calls.some(([url]) => url === '/api/sessions/s-1/send')).toBe(true)
     )
+  })
+})
+
+describe('SessionView worktree panel', () => {
+  it('shows the checkout summary and merges it on confirm', async () => {
+    const mergedTask = {
+      ...doneTask,
+      status: 'done',
+      worktree: {
+        path: '/tmp/wt',
+        branch: 'fleetdeck/abcd1234',
+        base: 'main',
+        merged_at: '2026-12-02T00:00:00Z',
+      },
+    }
+    renderView('done', {
+      connected: true,
+      worktree: { path: '/tmp/wt', branch: 'fleetdeck/abcd1234', base: 'main' },
+      merge: () => Promise.resolve(json(mergedTask)),
+    })
+
+    expect(await screen.findByText('fleetdeck/abcd1234')).toBeTruthy()
+    expect(await screen.findByText('1 commits ahead · 2 changed files, +3 −1')).toBeTruthy()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Merge into main' })[0])
+    const confirm = await waitFor(() => {
+      const pop = document.querySelector('.ant-popconfirm')
+      if (!pop) throw new Error('confirm popover did not open')
+      return pop as HTMLElement
+    })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Merge into main' }))
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => url === '/api/tasks/t-1/worktree/merge')).toBe(
+        true
+      )
+    )
+    expect(await screen.findByText('Merged into main')).toBeTruthy()
   })
 })
 

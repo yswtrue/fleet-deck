@@ -67,6 +67,9 @@ func (h *Hub) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/start", h.requireAuth(h.handleStartTask))
 	mux.HandleFunc("PATCH /api/tasks/{id}", h.requireAuth(h.handlePatchTask))
 	mux.HandleFunc("GET /api/tasks/{id}/subtasks", h.requireAuth(h.handleListSubtasksByTask))
+	mux.HandleFunc("GET /api/tasks/{id}/worktree", h.requireAuth(h.handleGetTaskWorktree))
+	mux.HandleFunc("POST /api/tasks/{id}/worktree/merge", h.requireAuth(h.handleMergeTaskWorktree))
+	mux.HandleFunc("POST /api/tasks/{id}/worktree/discard", h.requireAuth(h.handleDiscardTaskWorktree))
 
 	mux.HandleFunc("GET /api/sessions/{id}", h.requireAuth(h.handleGetSession))
 	mux.HandleFunc("GET /api/sessions/{id}/messages", h.requireAuth(h.handleListMessages))
@@ -522,6 +525,9 @@ func (h *Hub) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		// AutoStart is a pointer so a missing field defaults to true while
 		// an explicit false creates a backlog task (see handleStartTask).
 		AutoStart *bool `json:"auto_start"`
+		// Worktree asks the node to run this task in an isolated git worktree
+		// cut from the workspace repository's current branch.
+		Worktree bool `json:"worktree"`
 	}
 	if err := decodeBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -561,14 +567,15 @@ func (h *Hub) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		autoStart = *req.AutoStart
 	}
 	task, err := h.store.Queries().CreateTask(ctx, store.CreateTaskParams{
-		WorkspaceID: req.WorkspaceID,
-		Title:       req.Title,
-		Prompt:      req.Prompt,
-		Status:      protocol.TaskWaiting,
-		AgentType:   req.AgentType,
-		SortOrder:   0,
-		AutoStart:   autoStart,
-		TitleAuto:   titleAuto,
+		WorkspaceID:     req.WorkspaceID,
+		Title:           req.Title,
+		Prompt:          req.Prompt,
+		Status:          protocol.TaskWaiting,
+		AgentType:       req.AgentType,
+		SortOrder:       0,
+		AutoStart:       autoStart,
+		TitleAuto:       titleAuto,
+		WorktreeEnabled: req.Worktree,
 	})
 	if err != nil {
 		h.serverError(w, "create task", err)
@@ -747,6 +754,11 @@ func (h *Hub) handlePatchTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		task = updated
+		if *req.Archived {
+			// Free the checkout of an archived worktree task; the branch stays
+			// so its commits remain reachable.
+			h.cleanupTaskWorktree(ctx, task)
+		}
 	}
 
 	if req.SortOrder != nil {
@@ -1129,6 +1141,11 @@ func (h *Hub) resumeFinishedSession(w http.ResponseWriter, r *http.Request, ctx 
 		if ws, err := h.store.Queries().GetWorkspace(ctx, task.WorkspaceID); err == nil {
 			workspacePath = ws.Path
 			autoAllowScope = ws.AutoAllowScope
+		}
+		// A worktree task continues in its checkout, not the shared tree; a
+		// finalized one has no checkout left, so it runs in the workspace again.
+		if wt := task.Worktree; wt != nil && wt.Path != "" && wt.MergedAt == nil && wt.DiscardedAt == nil {
+			workspacePath = wt.Path
 		}
 	}
 	env := protocol.NewEnvelope(protocol.MsgSessionResume, protocol.SessionResumeCommand{

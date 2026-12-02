@@ -286,6 +286,22 @@ func (h *Hub) handleNodeMessage(ctx context.Context, nodeID string, env protocol
 			return
 		}
 		h.applySessionTitle(ctx, st)
+
+	case protocol.MsgTaskWorktree:
+		var wt protocol.TaskWorktree
+		if err := env.Decode(&wt); err != nil {
+			h.log.Warn("bad task.worktree", "node_id", nodeID, "err", err)
+			return
+		}
+		h.applyTaskWorktree(ctx, wt)
+
+	case protocol.MsgWorktreeResp:
+		var resp protocol.WorktreeResponse
+		if err := env.Decode(&resp); err != nil {
+			h.log.Warn("bad worktree.resp", "node_id", nodeID, "err", err)
+			return
+		}
+		h.handleWorktreeResponse(resp)
 	case protocol.MsgSessionEvent:
 		var sm protocol.SessionMessage
 		if err := env.Decode(&sm); err != nil {

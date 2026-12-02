@@ -42,7 +42,16 @@ const (
 	// their text as a normal prompt; the list only drives discovery in the
 	// composer.
 	EvSessionCommands = "session.commands"
+	// EvTaskWorktreeChanged reports a task's isolated checkout being created
+	// (Path/Branch/Base filled) or finalized (MergedAt/DiscardedAt set).
+	EvTaskWorktreeChanged = "task.worktree_changed"
 )
+
+// TaskWorktreeChanged carries the task's full worktree state after a change.
+type TaskWorktreeChanged struct {
+	TaskID   string    `json:"task_id"`
+	Worktree *Worktree `json:"worktree"`
+}
 
 // ---- Hub -> Web event payloads -------------------------------------------
 
@@ -224,6 +233,72 @@ type TaskStartCommand struct {
 	// attaches later sees the instruction without waiting for adapter output.
 	// Older hubs omit it; the node then derives one from Prompt.
 	UserMessage *Message `json:"user_message,omitempty"`
+	// Worktree asks the node to run this session in a fresh git worktree cut
+	// from the workspace repository's current branch. The node resolves the
+	// repo root, creates the checkout and reports it via MsgTaskWorktree; the
+	// adapter then runs with that directory as its workspace.
+	Worktree bool `json:"worktree,omitempty"`
+}
+
+// TaskWorktree reports the checkout a node created for a worktree task. Error
+// is set when creation failed (the session is failed separately); Path/Branch/
+// Base are empty then.
+type TaskWorktree struct {
+	TaskID    string `json:"task_id"`
+	SessionID string `json:"session_id,omitempty"`
+	Path      string `json:"path,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	Base      string `json:"base,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// WorktreeOps are the request operations the hub proxies to the node that owns
+// the repository.
+const (
+	WorktreeOpStatus  = "status"
+	WorktreeOpMerge   = "merge"
+	WorktreeOpDiscard = "discard"
+	WorktreeOpCleanup = "cleanup"
+)
+
+// WorktreeRequest asks the owning node to inspect or finalize a task's
+// worktree. ReqID correlates the response. Op selects the action:
+//
+//   - status: report branch/base, commits ahead and working-tree changes.
+//   - merge: commit pending changes in the checkout, merge the branch into
+//     Base in the main worktree, then remove the checkout (branch kept).
+//   - discard: remove the checkout and delete the branch (work is dropped).
+//   - cleanup: remove the checkout but keep the branch (archive).
+type WorktreeRequest struct {
+	ReqID    string `json:"req_id"`
+	Op       string `json:"op"`
+	TaskID   string `json:"task_id,omitempty"`
+	RepoPath string `json:"repo_path"`
+	Path     string `json:"path"`
+	Branch   string `json:"branch"`
+	Base     string `json:"base"`
+	Message  string `json:"message,omitempty"`
+}
+
+// WorktreeStatus describes a checkout relative to its base branch.
+type WorktreeStatus struct {
+	Path       string `json:"path"`
+	Branch     string `json:"branch"`
+	Base       string `json:"base"`
+	Commits    int    `json:"commits"`
+	DirtyFiles int    `json:"dirty_files"`
+	Insertions int    `json:"insertions"`
+	Deletions  int    `json:"deletions"`
+}
+
+// WorktreeResponse is the node's answer to a WorktreeRequest. Error carries a
+// human-readable failure (not a merge conflict); Conflicts lists files that
+// blocked a merge (the merge was aborted).
+type WorktreeResponse struct {
+	ReqID     string          `json:"req_id"`
+	Error     string          `json:"error,omitempty"`
+	Status    *WorktreeStatus `json:"status,omitempty"`
+	Conflicts []string        `json:"conflicts,omitempty"`
 }
 
 // SendMessageCommand resumes an awaiting_user session with the user's reply,

@@ -120,7 +120,7 @@ SET retry_pending = false,
     retry_count = GREATEST(retry_count - 1, 0),
     updated_at = now()
 WHERE id = $1 AND retry_pending
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 func (q *Queries) CancelTaskRetry(ctx context.Context, id string) (Task, error) {
@@ -143,6 +143,12 @@ func (q *Queries) CancelTaskRetry(ctx context.Context, id string) (Task, error) 
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
@@ -151,7 +157,7 @@ const claimTaskRetry = `-- name: ClaimTaskRetry :one
 UPDATE task
 SET retry_pending = false, updated_at = now()
 WHERE id = $1 AND retry_pending
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 func (q *Queries) ClaimTaskRetry(ctx context.Context, id string) (Task, error) {
@@ -174,25 +180,32 @@ func (q *Queries) ClaimTaskRetry(ctx context.Context, id string) (Task, error) {
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
 
 const createTask = `-- name: CreateTask :one
-INSERT INTO task (workspace_id, title, prompt, status, agent_type, sort_order, auto_start, title_auto)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+INSERT INTO task (workspace_id, title, prompt, status, agent_type, sort_order, auto_start, title_auto, worktree_enabled)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 type CreateTaskParams struct {
-	WorkspaceID string
-	Title       string
-	Prompt      string
-	Status      string
-	AgentType   string
-	SortOrder   int32
-	AutoStart   bool
-	TitleAuto   bool
+	WorkspaceID     string
+	Title           string
+	Prompt          string
+	Status          string
+	AgentType       string
+	SortOrder       int32
+	AutoStart       bool
+	TitleAuto       bool
+	WorktreeEnabled bool
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, error) {
@@ -205,6 +218,7 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		arg.SortOrder,
 		arg.AutoStart,
 		arg.TitleAuto,
+		arg.WorktreeEnabled,
 	)
 	var i Task
 	err := row.Scan(
@@ -224,12 +238,18 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (Task, e
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending FROM task WHERE id = $1
+SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at FROM task WHERE id = $1
 `
 
 func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
@@ -252,12 +272,18 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
 
 const getTaskBySessionID = `-- name: GetTaskBySessionID :one
-SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending FROM task WHERE session_id = $1
+SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at FROM task WHERE session_id = $1
 `
 
 func (q *Queries) GetTaskBySessionID(ctx context.Context, sessionID *string) (Task, error) {
@@ -280,12 +306,18 @@ func (q *Queries) GetTaskBySessionID(ctx context.Context, sessionID *string) (Ta
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
 
 const listArchivedTasksByNode = `-- name: ListArchivedTasksByNode :many
-SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending FROM task t
+SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending, t.worktree_enabled, t.worktree_path, t.worktree_branch, t.worktree_base, t.worktree_merged_at, t.worktree_discarded_at FROM task t
 JOIN workspace w ON w.id = t.workspace_id
 WHERE w.node_id = $1 AND t.archived_at IS NOT NULL
 ORDER BY t.updated_at DESC, t.created_at DESC, t.id
@@ -317,6 +349,12 @@ func (q *Queries) ListArchivedTasksByNode(ctx context.Context, nodeID string) ([
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -329,7 +367,7 @@ func (q *Queries) ListArchivedTasksByNode(ctx context.Context, nodeID string) ([
 }
 
 const listArchivedTasksByWorkspace = `-- name: ListArchivedTasksByWorkspace :many
-SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending FROM task WHERE workspace_id = $1 AND archived_at IS NOT NULL ORDER BY updated_at DESC, created_at DESC, id
+SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at FROM task WHERE workspace_id = $1 AND archived_at IS NOT NULL ORDER BY updated_at DESC, created_at DESC, id
 `
 
 func (q *Queries) ListArchivedTasksByWorkspace(ctx context.Context, workspaceID string) ([]Task, error) {
@@ -358,6 +396,12 @@ func (q *Queries) ListArchivedTasksByWorkspace(ctx context.Context, workspaceID 
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -370,7 +414,7 @@ func (q *Queries) ListArchivedTasksByWorkspace(ctx context.Context, workspaceID 
 }
 
 const listRetryPendingTasksByNode = `-- name: ListRetryPendingTasksByNode :many
-SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending FROM task t
+SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending, t.worktree_enabled, t.worktree_path, t.worktree_branch, t.worktree_base, t.worktree_merged_at, t.worktree_discarded_at FROM task t
 JOIN workspace w ON w.id = t.workspace_id
 WHERE w.node_id = $1 AND t.retry_pending
 ORDER BY t.updated_at, t.id
@@ -402,6 +446,12 @@ func (q *Queries) ListRetryPendingTasksByNode(ctx context.Context, nodeID string
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -414,7 +464,7 @@ func (q *Queries) ListRetryPendingTasksByNode(ctx context.Context, nodeID string
 }
 
 const listTasksByNode = `-- name: ListTasksByNode :many
-SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending FROM task t
+SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending, t.worktree_enabled, t.worktree_path, t.worktree_branch, t.worktree_base, t.worktree_merged_at, t.worktree_discarded_at FROM task t
 JOIN workspace w ON w.id = t.workspace_id
 WHERE w.node_id = $1 AND t.archived_at IS NULL
 ORDER BY t.updated_at DESC, t.created_at DESC, t.id
@@ -446,6 +496,12 @@ func (q *Queries) ListTasksByNode(ctx context.Context, nodeID string) ([]Task, e
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -458,7 +514,7 @@ func (q *Queries) ListTasksByNode(ctx context.Context, nodeID string) ([]Task, e
 }
 
 const listTasksByWorkspace = `-- name: ListTasksByWorkspace :many
-SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending FROM task WHERE workspace_id = $1 AND archived_at IS NULL ORDER BY updated_at DESC, created_at DESC, id
+SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at FROM task WHERE workspace_id = $1 AND archived_at IS NULL ORDER BY updated_at DESC, created_at DESC, id
 `
 
 func (q *Queries) ListTasksByWorkspace(ctx context.Context, workspaceID string) ([]Task, error) {
@@ -487,6 +543,12 @@ func (q *Queries) ListTasksByWorkspace(ctx context.Context, workspaceID string) 
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -504,7 +566,7 @@ SET retry_pending = true,
     retry_count = retry_count + 1,
     updated_at = now()
 WHERE id = $1 AND retry_count < $2
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 type ScheduleTaskRetryParams struct {
@@ -532,12 +594,18 @@ func (q *Queries) ScheduleTaskRetry(ctx context.Context, arg ScheduleTaskRetryPa
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
 
 const searchArchivedTasksByNode = `-- name: SearchArchivedTasksByNode :many
-SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending FROM task t
+SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending, t.worktree_enabled, t.worktree_path, t.worktree_branch, t.worktree_base, t.worktree_merged_at, t.worktree_discarded_at FROM task t
 JOIN workspace w ON w.id = t.workspace_id
 WHERE w.node_id = $1
   AND t.archived_at IS NOT NULL
@@ -576,6 +644,12 @@ func (q *Queries) SearchArchivedTasksByNode(ctx context.Context, arg SearchArchi
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -588,7 +662,7 @@ func (q *Queries) SearchArchivedTasksByNode(ctx context.Context, arg SearchArchi
 }
 
 const searchArchivedTasksByWorkspace = `-- name: SearchArchivedTasksByWorkspace :many
-SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending FROM task
+SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at FROM task
 WHERE workspace_id = $1
   AND archived_at IS NOT NULL
   AND (title ILIKE '%' || $2 || '%' OR title % $2)
@@ -626,6 +700,12 @@ func (q *Queries) SearchArchivedTasksByWorkspace(ctx context.Context, arg Search
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -638,7 +718,7 @@ func (q *Queries) SearchArchivedTasksByWorkspace(ctx context.Context, arg Search
 }
 
 const searchTasksByNode = `-- name: SearchTasksByNode :many
-SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending FROM task t
+SELECT t.id, t.workspace_id, t.title, t.prompt, t.status, t.agent_type, t.session_id, t.sort_order, t.created_at, t.updated_at, t.archived_at, t.auto_start, t.cancelled_at, t.title_auto, t.retry_count, t.retry_pending, t.worktree_enabled, t.worktree_path, t.worktree_branch, t.worktree_base, t.worktree_merged_at, t.worktree_discarded_at FROM task t
 JOIN workspace w ON w.id = t.workspace_id
 WHERE w.node_id = $1
   AND t.archived_at IS NULL
@@ -677,6 +757,12 @@ func (q *Queries) SearchTasksByNode(ctx context.Context, arg SearchTasksByNodePa
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -689,7 +775,7 @@ func (q *Queries) SearchTasksByNode(ctx context.Context, arg SearchTasksByNodePa
 }
 
 const searchTasksByWorkspace = `-- name: SearchTasksByWorkspace :many
-SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending FROM task
+SELECT id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at FROM task
 WHERE workspace_id = $1
   AND archived_at IS NULL
   AND (title ILIKE '%' || $2 || '%' OR title % $2)
@@ -727,6 +813,12 @@ func (q *Queries) SearchTasksByWorkspace(ctx context.Context, arg SearchTasksByW
 			&i.TitleAuto,
 			&i.RetryCount,
 			&i.RetryPending,
+			&i.WorktreeEnabled,
+			&i.WorktreePath,
+			&i.WorktreeBranch,
+			&i.WorktreeBase,
+			&i.WorktreeMergedAt,
+			&i.WorktreeDiscardedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -738,12 +830,140 @@ func (q *Queries) SearchTasksByWorkspace(ctx context.Context, arg SearchTasksByW
 	return items, nil
 }
 
+const setTaskWorktree = `-- name: SetTaskWorktree :one
+UPDATE task
+SET worktree_path = $2,
+    worktree_branch = $3,
+    worktree_base = $4,
+    updated_at = now()
+WHERE id = $1
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
+`
+
+type SetTaskWorktreeParams struct {
+	ID             string
+	WorktreePath   pgtype.Text
+	WorktreeBranch pgtype.Text
+	WorktreeBase   pgtype.Text
+}
+
+func (q *Queries) SetTaskWorktree(ctx context.Context, arg SetTaskWorktreeParams) (Task, error) {
+	row := q.db.QueryRow(ctx, setTaskWorktree,
+		arg.ID,
+		arg.WorktreePath,
+		arg.WorktreeBranch,
+		arg.WorktreeBase,
+	)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Prompt,
+		&i.Status,
+		&i.AgentType,
+		&i.SessionID,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.AutoStart,
+		&i.CancelledAt,
+		&i.TitleAuto,
+		&i.RetryCount,
+		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
+	)
+	return i, err
+}
+
+const setTaskWorktreeDiscarded = `-- name: SetTaskWorktreeDiscarded :one
+UPDATE task
+SET worktree_discarded_at = now(),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
+`
+
+func (q *Queries) SetTaskWorktreeDiscarded(ctx context.Context, id string) (Task, error) {
+	row := q.db.QueryRow(ctx, setTaskWorktreeDiscarded, id)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Prompt,
+		&i.Status,
+		&i.AgentType,
+		&i.SessionID,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.AutoStart,
+		&i.CancelledAt,
+		&i.TitleAuto,
+		&i.RetryCount,
+		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
+	)
+	return i, err
+}
+
+const setTaskWorktreeMerged = `-- name: SetTaskWorktreeMerged :one
+UPDATE task
+SET worktree_merged_at = now(),
+    updated_at = now()
+WHERE id = $1
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
+`
+
+func (q *Queries) SetTaskWorktreeMerged(ctx context.Context, id string) (Task, error) {
+	row := q.db.QueryRow(ctx, setTaskWorktreeMerged, id)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Prompt,
+		&i.Status,
+		&i.AgentType,
+		&i.SessionID,
+		&i.SortOrder,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.AutoStart,
+		&i.CancelledAt,
+		&i.TitleAuto,
+		&i.RetryCount,
+		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
+	)
+	return i, err
+}
+
 const updateTaskArchivedAt = `-- name: UpdateTaskArchivedAt :one
 UPDATE task
 SET archived_at = $2,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 type UpdateTaskArchivedAtParams struct {
@@ -771,6 +991,12 @@ func (q *Queries) UpdateTaskArchivedAt(ctx context.Context, arg UpdateTaskArchiv
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
@@ -782,7 +1008,7 @@ SET title = $2,
     title_auto = $4,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 type UpdateTaskContentParams struct {
@@ -817,6 +1043,12 @@ func (q *Queries) UpdateTaskContent(ctx context.Context, arg UpdateTaskContentPa
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
@@ -858,7 +1090,7 @@ UPDATE task
 SET status = $2,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 type UpdateTaskStatusParams struct {
@@ -886,6 +1118,12 @@ func (q *Queries) UpdateTaskStatus(ctx context.Context, arg UpdateTaskStatusPara
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
@@ -900,7 +1138,7 @@ SET status = $2,
     END,
     updated_at = now()
 WHERE id = $1
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 type UpdateTaskStatusManualParams struct {
@@ -928,6 +1166,12 @@ func (q *Queries) UpdateTaskStatusManual(ctx context.Context, arg UpdateTaskStat
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
@@ -938,7 +1182,7 @@ SET title = $2, updated_at = now()
 WHERE session_id = $1
   AND title_auto
   AND title IS DISTINCT FROM $2
-RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending
+RETURNING id, workspace_id, title, prompt, status, agent_type, session_id, sort_order, created_at, updated_at, archived_at, auto_start, cancelled_at, title_auto, retry_count, retry_pending, worktree_enabled, worktree_path, worktree_branch, worktree_base, worktree_merged_at, worktree_discarded_at
 `
 
 type UpdateTaskTitleIfAutoParams struct {
@@ -966,6 +1210,12 @@ func (q *Queries) UpdateTaskTitleIfAuto(ctx context.Context, arg UpdateTaskTitle
 		&i.TitleAuto,
 		&i.RetryCount,
 		&i.RetryPending,
+		&i.WorktreeEnabled,
+		&i.WorktreePath,
+		&i.WorktreeBranch,
+		&i.WorktreeBase,
+		&i.WorktreeMergedAt,
+		&i.WorktreeDiscardedAt,
 	)
 	return i, err
 }
