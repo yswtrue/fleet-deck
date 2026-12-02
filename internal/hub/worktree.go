@@ -132,6 +132,50 @@ func (h *Hub) handleGetTaskWorktree(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp.Status)
 }
 
+// handleGetTaskWorktreeDiff serves GET /api/tasks/{id}/worktree/diff: the
+// checkout's unified patch, rendered on demand by the owning node. Keeping it
+// separate from the status probe means the session page can poll the summary
+// without transferring a diff on every refresh.
+func (h *Hub) handleGetTaskWorktreeDiff(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	task, err := h.taskVisibleTo(ctx, userOf(r), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "task not found")
+		return
+	}
+	ws, wt, ok := h.worktreeTarget(w, task)
+	if !ok {
+		return
+	}
+	if wt.MergedAt != nil || wt.DiscardedAt != nil {
+		writeError(w, http.StatusConflict, "worktree already finalized")
+		return
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, worktreeRequestTimeout)
+	defer cancel()
+	resp, err := h.requestWorktree(reqCtx, ws.NodeID, protocol.WorktreeRequest{
+		Op:       protocol.WorktreeOpDiff,
+		TaskID:   task.ID,
+		RepoPath: ws.Path,
+		Path:     wt.Path,
+		Branch:   wt.Branch,
+		Base:     wt.Base,
+	})
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if resp.Error != "" {
+		writeError(w, http.StatusBadGateway, resp.Error)
+		return
+	}
+	if resp.Diff == nil {
+		writeError(w, http.StatusBadGateway, "node returned no diff")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp.Diff)
+}
+
 // finalizeWorktree serves merge and discard: the node performs the git work,
 // then the hub records the outcome and completes a review-parked task.
 func (h *Hub) finalizeWorktree(w http.ResponseWriter, r *http.Request, op string) {
@@ -177,7 +221,11 @@ func (h *Hub) finalizeWorktree(w http.ResponseWriter, r *http.Request, op string
 		return
 	}
 	if resp.Error != "" {
-		writeError(w, http.StatusBadGateway, resp.Error)
+		// The node reached the request and reported a repository-state failure
+		// (dirty base, wrong branch, commit hook rejection). Return the exact
+		// git/hook message as a conflict, not a gateway error: the node is
+		// reachable and the caller needs the reason to act on it.
+		writeError(w, http.StatusConflict, resp.Error)
 		return
 	}
 

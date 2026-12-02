@@ -1882,6 +1882,26 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "WorktreeDiff": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "patch": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "base",
+        "patch"
+      ]
+    },
     "WorktreeStatus": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {

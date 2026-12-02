@@ -81,6 +81,7 @@ function renderView(
     commands?: SessionCommand[]
     worktree?: { path: string; branch: string; base: string }
     worktreeStatus?: unknown
+    diff?: () => Promise<Response>
     merge?: () => Promise<Response>
     subscribe?: (handler: (event: never) => void) => () => void
   } = {}
@@ -116,6 +117,8 @@ function renderView(
           }
         )
       )
+    if (url === '/api/tasks/t-1/worktree/diff')
+      return (opts.diff ?? (() => Promise.resolve(json({ base: 'main', patch: '' }))))()
     if (url === '/api/tasks/t-1/worktree/merge')
       return (opts.merge ?? (() => Promise.resolve(json(snapshot.task))))()
     if (url === '/api/sessions/s-1/send') return (opts.send ?? (() => Promise.resolve(json({}))))()
@@ -358,6 +361,54 @@ describe('SessionView worktree panel', () => {
       )
     )
     expect(await screen.findByText('Merged into main')).toBeTruthy()
+  })
+
+  it('loads the worktree diff on demand and renders it in a drawer', async () => {
+    renderView('done', {
+      connected: true,
+      worktree: { path: '/tmp/wt', branch: 'fleetdeck/abcd1234', base: 'main' },
+      diff: () =>
+        Promise.resolve(
+          json({
+            base: 'deadbee',
+            patch: 'diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-old\n+new\n',
+            truncated: false,
+          })
+        ),
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View diff' }))
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => url === '/api/tasks/t-1/worktree/diff')).toBe(
+        true
+      )
+    )
+    expect(await screen.findByRole('table', { name: 'Diff viewer' })).toBeTruthy()
+    expect(await screen.findByText('+new')).toBeTruthy()
+  })
+
+  it('keeps the node error visible when merging fails', async () => {
+    renderView('done', {
+      connected: true,
+      worktree: { path: '/tmp/wt', branch: 'fleetdeck/abcd1234', base: 'main' },
+      merge: () =>
+        Promise.resolve(json({ error: 'treefmt: files were modified by this hook' }, 409)),
+    })
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Merge into main' }))[0])
+    const confirm = await waitFor(() => {
+      const pop = document.querySelector('.ant-popconfirm')
+      if (!pop) throw new Error('confirm popover did not open')
+      return pop as HTMLElement
+    })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Merge into main' }))
+
+    expect(await screen.findByText('Worktree action failed')).toBeTruthy()
+    const alert = (await screen.findByText('Worktree action failed')).closest('.ant-alert')
+    if (!alert) throw new Error('inline worktree error alert did not render')
+    expect(
+      within(alert as HTMLElement).getByText(/treefmt: files were modified by this hook/)
+    ).toBeTruthy()
   })
 })
 

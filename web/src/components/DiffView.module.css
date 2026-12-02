@@ -1,0 +1,92 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.truncated {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--status-awaiting-border);
+  background: var(--status-awaiting-bg);
+  color: var(--status-awaiting-text);
+  font-size: 0.82rem;
+}
+
+.diff {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  max-height: calc(100svh - 220px);
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 3.5em 3.5em max-content;
+  min-width: max-content;
+}
+
+.lineNo {
+  padding: 0 8px;
+  text-align: right;
+  color: var(--text-dim);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.text {
+  padding: 0 12px 0 8px;
+  color: var(--text-h);
+  white-space: pre;
+  tab-size: 4;
+}
+
+.line[data-kind='file'] .text {
+  font-weight: 700;
+  padding-top: 6px;
+}
+
+.line[data-kind='file'] {
+  border-top: 1px solid var(--border);
+}
+
+.line[data-kind='file']:first-child {
+  border-top: none;
+}
+
+.line[data-kind='meta'] .text,
+.line[data-kind='note'] .text {
+  color: var(--text-dim);
+}
+
+.line[data-kind='hunk'] {
+  background: var(--status-running-bg);
+}
+
+.line[data-kind='hunk'] .text {
+  color: var(--status-running-text);
+}
+
+.line[data-kind='add'] {
+  background: var(--status-done-bg);
+}
+
+.line[data-kind='del'] {
+  background: var(--status-failed-bg);
+}
+
+@media (max-width: 768px) {
+  .diff {
+    font-size: 11px;
+  }
+
+  .line {
+    grid-template-columns: 2.6em 2.6em max-content;
+  }
+}

@@ -256,6 +256,7 @@ type TaskWorktree struct {
 // the repository.
 const (
 	WorktreeOpStatus  = "status"
+	WorktreeOpDiff    = "diff"
 	WorktreeOpMerge   = "merge"
 	WorktreeOpDiscard = "discard"
 	WorktreeOpCleanup = "cleanup"
@@ -265,6 +266,8 @@ const (
 // worktree. ReqID correlates the response. Op selects the action:
 //
 //   - status: report branch/base, commits ahead and working-tree changes.
+//   - diff: render the checkout's changes from its divergence point through
+//     the working tree as a unified diff (untracked files included).
 //   - merge: commit pending changes in the checkout, merge the branch into
 //     Base in the main worktree, then remove the checkout (branch kept).
 //   - discard: remove the checkout and delete the branch (work is dropped).
@@ -291,6 +294,15 @@ type WorktreeStatus struct {
 	Deletions  int    `json:"deletions"`
 }
 
+// WorktreeDiff is a checkout's unified diff from the commit it diverged from
+// its base branch through the current working tree. Patch is bounded by the
+// node; Truncated reports that content was dropped.
+type WorktreeDiff struct {
+	Base      string `json:"base"`
+	Patch     string `json:"patch"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
 // WorktreeResponse is the node's answer to a WorktreeRequest. Error carries a
 // human-readable failure (not a merge conflict); Conflicts lists files that
 // blocked a merge (the merge was aborted).
@@ -298,6 +310,7 @@ type WorktreeResponse struct {
 	ReqID     string          `json:"req_id"`
 	Error     string          `json:"error,omitempty"`
 	Status    *WorktreeStatus `json:"status,omitempty"`
+	Diff      *WorktreeDiff   `json:"diff,omitempty"`
 	Conflicts []string        `json:"conflicts,omitempty"`
 }
 

@@ -68,6 +68,7 @@ func (h *Hub) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/tasks/{id}", h.requireAuth(h.handlePatchTask))
 	mux.HandleFunc("GET /api/tasks/{id}/subtasks", h.requireAuth(h.handleListSubtasksByTask))
 	mux.HandleFunc("GET /api/tasks/{id}/worktree", h.requireAuth(h.handleGetTaskWorktree))
+	mux.HandleFunc("GET /api/tasks/{id}/worktree/diff", h.requireAuth(h.handleGetTaskWorktreeDiff))
 	mux.HandleFunc("POST /api/tasks/{id}/worktree/merge", h.requireAuth(h.handleMergeTaskWorktree))
 	mux.HandleFunc("POST /api/tasks/{id}/worktree/discard", h.requireAuth(h.handleDiscardTaskWorktree))
 

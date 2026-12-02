@@ -30,9 +30,9 @@ func (n *Node) handleWorktree(req protocol.WorktreeRequest) {
 		send()
 		return
 	}
-	// Every op except status needs the resolved repository root (the workspace
-	// path may be a subdirectory of it).
-	if req.Op != protocol.WorktreeOpStatus {
+	// Every op except status and diff needs the resolved repository root (the
+	// workspace path may be a subdirectory of it).
+	if req.Op != protocol.WorktreeOpStatus && req.Op != protocol.WorktreeOpDiff {
 		resolved, err := gitx.ResolveRepo(ctx, repo)
 		if err != nil {
 			resp.Error = err.Error()
@@ -50,6 +50,13 @@ func (n *Node) handleWorktree(req protocol.WorktreeRequest) {
 			resp.Error = err.Error()
 		} else {
 			resp.Status = &status
+		}
+	case protocol.WorktreeOpDiff:
+		diff, err := gitx.Diff(ctx, wt)
+		if err != nil {
+			resp.Error = err.Error()
+		} else {
+			resp.Diff = &diff
 		}
 	case protocol.WorktreeOpMerge:
 		conflicts, err := gitx.Merge(ctx, wt, req.Message)

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Checkbox, Input, Popconfirm, Spin, Typography, message } from 'antd'
+import { Alert, Button, Checkbox, Drawer, Input, Popconfirm, Spin, Typography, message } from 'antd'
 import { MessageBubble } from './MessageBubble.tsx'
 import { Markdown } from './Markdown.tsx'
+import { DiffView } from './DiffView.tsx'
 import { SlashCommandMenu } from './SlashCommandMenu.tsx'
 import { SessionUsage } from './SessionUsage.tsx'
 import { PermissionPicker } from './PermissionPicker.tsx'
@@ -165,7 +166,17 @@ export function SessionView({ sessionId, task }: SessionViewProps) {
     queryFn: () => api.getTaskWorktree(taskId),
     enabled: !!taskId && worktreeActive,
   })
+  // The patch is read only when the operator opens the viewer: a status
+  // refresh must not transfer a whole diff, and a running agent's working
+  // tree changes continuously.
+  const [diffOpen, setDiffOpen] = useState(false)
+  const diffQuery = useQuery({
+    queryKey: ['task-worktree-diff', taskId, worktree?.path],
+    queryFn: () => api.getTaskWorktreeDiff(taskId),
+    enabled: diffOpen && !!taskId && worktreeActive,
+  })
   const [worktreeBusy, setWorktreeBusy] = useState<'merge' | 'discard' | null>(null)
+  const [worktreeError, setWorktreeError] = useState('')
   const finalizeWorktree = async (action: 'merge' | 'discard') => {
     if (!taskId) return
     setWorktreeBusy(action)
@@ -176,17 +187,16 @@ export function SessionView({ sessionId, task }: SessionViewProps) {
           : await api.discardTaskWorktree(taskId)
       void queryClient.invalidateQueries({ queryKey: ['tasks', updated.workspace_id] })
       void refetchSnapshot()
+      setWorktreeError('')
       messageApi.success(
         action === 'merge'
           ? t('worktree.mergedToast', { base: updated.worktree?.base ?? worktree?.base ?? '' })
           : t('worktree.discardedToast')
       )
     } catch (err) {
-      messageApi.warning(
-        err instanceof Error
-          ? t('worktree.errorDetail', { message: err.message })
-          : t('worktree.error')
-      )
+      const detail = err instanceof Error ? err.message : t('worktree.error')
+      setWorktreeError(detail)
+      messageApi.warning(t('worktree.errorDetail', { message: detail }))
     } finally {
       setWorktreeBusy(null)
     }
@@ -202,6 +212,8 @@ export function SessionView({ sessionId, task }: SessionViewProps) {
       // re-read the mirrored list, healing a frame dropped under load.
       if (evt.type === 'session.state_changed' && evt.data.session_id === sessionId) {
         void queryClient.invalidateQueries({ queryKey: subtasksQueryKey(taskId) })
+        void queryClient.invalidateQueries({ queryKey: ['task-worktree', taskId] })
+        void queryClient.invalidateQueries({ queryKey: ['task-worktree-diff', taskId] })
       }
       if (evt.type === 'task.title_changed' && evt.data.task_id === taskId) {
         // The session snapshot carries the owning task; refetch it so the
@@ -604,6 +616,24 @@ export function SessionView({ sessionId, task }: SessionViewProps) {
                         : t('worktree.clean')}
                     </p>
                   ) : null}
+                  {worktreeError && (
+                    <Alert
+                      className={styles.worktreeError}
+                      type="error"
+                      showIcon
+                      closable
+                      onClose={() => setWorktreeError('')}
+                      message={t('worktree.error')}
+                      description={
+                        <pre className={styles.worktreeErrorDetail}>{worktreeError}</pre>
+                      }
+                    />
+                  )}
+                  <div className={styles.worktreeActions}>
+                    <Button size="small" onClick={() => setDiffOpen(true)}>
+                      {t('worktree.viewDiff')}
+                    </Button>
+                  </div>
                   {!isRunning && (
                     <div className={styles.worktreeActions}>
                       <Popconfirm
@@ -635,6 +665,41 @@ export function SessionView({ sessionId, task }: SessionViewProps) {
                   {worktree.merged_at ? t('worktree.merged') : t('worktree.discarded')}
                 </p>
               )}
+              <Drawer
+                title={t('worktree.diffTitle', { base: worktree.base ?? '' })}
+                open={diffOpen && worktreeActive}
+                onClose={() => setDiffOpen(false)}
+                width="min(960px, 100%)"
+                extra={
+                  <Button
+                    size="small"
+                    onClick={() => void diffQuery.refetch()}
+                    loading={diffQuery.isFetching}
+                  >
+                    {t('worktree.refresh')}
+                  </Button>
+                }
+              >
+                {diffQuery.isLoading ? (
+                  <div className={styles.diffStatus} role="status">
+                    <Spin size="small" />
+                    <span>{t('worktree.diffLoading')}</span>
+                  </div>
+                ) : diffQuery.isError ? (
+                  <Alert
+                    type="error"
+                    showIcon
+                    message={t('worktree.diffError')}
+                    description={
+                      diffQuery.error instanceof Error ? diffQuery.error.message : undefined
+                    }
+                  />
+                ) : diffQuery.data?.patch.trim() ? (
+                  <DiffView patch={diffQuery.data.patch} truncated={diffQuery.data.truncated} />
+                ) : (
+                  <EmptyState title={t('worktree.diffEmpty')} />
+                )}
+              </Drawer>
             </section>
           )}
           <SessionUsage sessionId={sessionId} />

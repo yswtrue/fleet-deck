@@ -414,3 +414,24 @@
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
+
+.worktreeError {
+  margin-top: var(--space-2);
+}
+
+.worktreeErrorDetail {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.diffStatus {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-dim);
+}

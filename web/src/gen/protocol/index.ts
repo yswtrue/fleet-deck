@@ -45,6 +45,7 @@ export interface ProtocolSchema {
   ToolCall?: ToolCall;
   Workspace?: Workspace;
   Worktree?: Worktree;
+  WorktreeDiff?: WorktreeDiff;
   WorktreeStatus?: WorktreeStatus;
 }
 export interface CancelCommand {
@@ -314,6 +315,11 @@ export interface Workspace {
   path: string;
   auto_allow_scope: "none" | "workspace" | "all";
   created_at: string;
+}
+export interface WorktreeDiff {
+  base: string;
+  patch: string;
+  truncated?: boolean;
 }
 export interface WorktreeStatus {
   path: string;

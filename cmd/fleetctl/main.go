@@ -101,6 +101,7 @@ func schemaCmd(args []string) {
 		"Worktree":                  protocol.Worktree{},
 		"TaskWorktree":              protocol.TaskWorktree{},
 		"WorktreeStatus":            protocol.WorktreeStatus{},
+		"WorktreeDiff":              protocol.WorktreeDiff{},
 		"RegisterRequest":           protocol.RegisterRequest{},
 		"RegisterResponse":          protocol.RegisterResponse{},
 		"TaskStartCommand":          protocol.TaskStartCommand{},

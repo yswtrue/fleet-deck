@@ -12,6 +12,7 @@
 package gitx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -121,13 +122,132 @@ func Status(ctx context.Context, wt Worktree) (protocol.WorktreeStatus, error) {
 			}
 		}
 	}
-	// Diff from the base commit through the working tree: committed and
+	// Diff from the divergence point through the working tree: committed and
 	// uncommitted changes in one number (untracked files are covered by
 	// DirtyFiles only).
-	if out, err := run(ctx, wt.Path, "diff", "--shortstat", wt.Base); err == nil {
+	if out, err := run(ctx, wt.Path, "diff", "--shortstat", diffBase(ctx, wt)); err == nil {
 		status.Insertions, status.Deletions = parseShortstat(out)
 	}
 	return status, nil
+}
+
+// Diff bounds one checkout patch returned to the hub. A generated lockfile or
+// vendored tree must not make the session page allocate megabytes.
+const maxDiffBytes = 256 << 10
+
+// maxUntrackedFileBytes skips an untracked file large enough that rendering
+// its first 256 KiB would only produce a truncated wall of text.
+const maxUntrackedFileBytes = 1 << 20
+
+// Diff renders the checkout's changes as a unified diff: everything since the
+// commit it diverged from Base, plus untracked files (which a plain
+// `git diff` omits). The patch is capped at maxDiffBytes; Truncated reports
+// that content (including skipped large untracked files) was dropped.
+func Diff(ctx context.Context, wt Worktree) (protocol.WorktreeDiff, error) {
+	base := diffBase(ctx, wt)
+	diff := protocol.WorktreeDiff{Base: base}
+	out := &limitedBuffer{limit: maxDiffBytes}
+
+	// Exit code 1 is normal for --no-index diffs; for a plain diff it would
+	// mean "differences found", so both are accepted here.
+	if err := runDiff(ctx, wt.Path, out,
+		"diff", "--no-color", "--no-ext-diff", "--unified=3", base, "--"); err != nil {
+		return diff, fmt.Errorf("git diff: %w", err)
+	}
+	if untracked, err := run(ctx, wt.Path, "ls-files", "--others", "--exclude-standard", "-z"); err == nil {
+		for _, rel := range strings.Split(untracked, "\x00") {
+			if rel == "" || out.full() {
+				break
+			}
+			info, err := os.Lstat(filepath.Join(wt.Path, rel))
+			if err != nil || info.Size() > maxUntrackedFileBytes {
+				out.truncated = true
+				continue
+			}
+			// New files have no index entry, so render them against /dev/null.
+			if err := runDiff(ctx, wt.Path, out,
+				"diff", "--no-index", "--no-color", "--unified=3", "--", "/dev/null", rel); err != nil {
+				out.truncated = true
+			}
+		}
+	}
+	diff.Patch = out.String()
+	diff.Truncated = out.truncated
+	return diff, nil
+}
+
+// diffBase resolves the commit the checkout diverged from its base branch, so
+// a base branch that moved on after the checkout was cut does not show other
+// people's commits in reverse. Falls back to the base branch name (or HEAD)
+// when git cannot resolve the merge base.
+func diffBase(ctx context.Context, wt Worktree) string {
+	if wt.Base == "" {
+		return "HEAD"
+	}
+	if out, err := run(ctx, wt.Path, "merge-base", wt.Base, "HEAD"); err == nil {
+		if base := strings.TrimSpace(out); base != "" {
+			return base
+		}
+	}
+	return wt.Base
+}
+
+// runDiff streams one git diff into w. Exit code 1 means the paths differ and
+// is not an error (git diff --no-index), while a normal diff exits 0.
+func runDiff(ctx context.Context, dir string, w *limitedBuffer, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Stdout = w
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return nil
+	}
+	msg := strings.TrimSpace(stderr.String())
+	if msg == "" {
+		msg = err.Error()
+	}
+	return errors.New(msg)
+}
+
+// limitedBuffer keeps at most limit bytes and records that it dropped any
+// excess, so a huge diff costs bounded memory while git still finishes.
+type limitedBuffer struct {
+	buf       bytes.Buffer
+	limit     int
+	truncated bool
+}
+
+func (w *limitedBuffer) Write(p []byte) (int, error) {
+	room := w.limit - w.buf.Len()
+	if room <= 0 {
+		w.truncated = true
+		return len(p), nil
+	}
+	if len(p) > room {
+		_, _ = w.buf.Write(p[:room])
+		w.truncated = true
+		return len(p), nil
+	}
+	_, _ = w.buf.Write(p)
+	return len(p), nil
+}
+
+func (w *limitedBuffer) full() bool { return w.truncated || w.buf.Len() >= w.limit }
+
+func (w *limitedBuffer) String() string {
+	out := w.buf.String()
+	if w.truncated {
+		if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+			out = out[:i+1]
+		}
+	}
+	return out
 }
 
 // Merge commits any pending work in the checkout, merges its branch into the

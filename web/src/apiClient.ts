@@ -6,6 +6,7 @@ import type {
   Subtask,
   Task,
   Workspace,
+  WorktreeDiff,
   WorktreeStatus,
 } from './gen/protocol/index.ts'
 
@@ -558,6 +559,9 @@ export const apiClient = {
 
   /** Change summary of a task's worktree, computed live by the owning node. */
   getTaskWorktree: (id: string) => fetchJson<WorktreeStatus>(`/api/tasks/${id}/worktree`),
+
+  /** Unified diff of the checkout from its base through the working tree. */
+  getTaskWorktreeDiff: (id: string) => fetchJson<WorktreeDiff>(`/api/tasks/${id}/worktree/diff`),
 
   /** Merge the worktree branch into its base and complete the task. */
   mergeTaskWorktree: (id: string) =>
